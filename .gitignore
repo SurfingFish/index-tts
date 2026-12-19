@@ -1,0 +1,59 @@
+# IDE & OS
+.idea/
+.vscode/
+*.DS_Store
+Thumbs.db
+
+# Python caches & packaging
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+
+# Generated data, intermediate audio, logs & build/debug artifacts
+02_data_and_artifacts/
+outputs/
+TEMP/
+WORKSPACE/
+*.pdb
+
+# External non-startup extras (videos, lecture notes, CUDA samples, draft scripts)
+03_external_extras/
+
+# Portable Python / Conda runtime binaries & DLLs inside 01_runtime/
+01_runtime/Lib/
+01_runtime/Library/
+01_runtime/DLLs/
+01_runtime/Scripts/
+01_runtime/bin/
+01_runtime/conda-meta/
+01_runtime/etc/
+01_runtime/include/
+01_runtime/libs/
+01_runtime/share/
+01_runtime/ffmpeg/
+01_runtime/*.exe
+01_runtime/*.dll
+01_runtime/.nonadmin
+
+# Large model weights & vocab binaries (exceed GitHub 100MB limit)
+01_runtime/checkpoints/*.pth
+01_runtime/checkpoints/*.ckpt
+01_runtime/checkpoints/*.bin
+01_runtime/checkpoints/*.safetensors
+01_runtime/checkpoints/*.model
+01_runtime/checkpoints/*.vocab
+01_runtime/checkpoints/.cache/
+01_runtime/checkpoints/._____temp/
+01_runtime/checkpoints/.msc
+01_runtime/checkpoints/.mv
+checkpoints/*.pth
+checkpoints/*.vocab
+checkpoints/*.model
+checkpoints/.cache/
+
+# UVR5 / tool large weights if any
+01_runtime/tools/uvr5/uvr5_weights/*.pth
+01_runtime/tools/uvr5/uvr5_weights/*.onnx

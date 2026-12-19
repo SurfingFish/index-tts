@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" >
+<head>
+  <meta charset="utf-8" /><meta name="generator" content="Docutils 0.17.1: http://docutils.sourceforge.net/" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>6. Data Structures &mdash; Cupti 12.4 documentation</title>
+      <link rel="stylesheet" href="../_static/pygments.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/css/theme.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/design-style.b7bb847fb20b106c3d81b95245e65545.min.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/omni-style.css" type="text/css" />
+      <link rel="stylesheet" href="../_static/api-styles.css" type="text/css" />
+    <link rel="shortcut icon" href="../_static/favicon.ico"/>
+  <!--[if lt IE 9]>
+    <script src="../_static/js/html5shiv.min.js"></script>
+  <![endif]-->
+  
+        <script data-url_root="../" id="documentation_options" src="../_static/documentation_options.js"></script>
+        <script src="../_static/jquery.js"></script>
+        <script src="../_static/underscore.js"></script>
+        <script src="../_static/doctools.js"></script>
+        <script src="../_static/mermaid-init.js"></script>
+        <script src="../_static/design-tabs.js"></script>
+        <script src="../_static/version.js"></script>
+        <script src="../_static/social-media.js"></script>
+    <script src="../_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="6.1. CUpti_Activity" href="struct_c_upti___activity.html" />
+    <link rel="prev" title="5.11. CUPTI Version" href="group___c_u_p_t_i___v_e_r_s_i_o_n___a_p_i.html" />
+ 
+
+
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+
+  <a href="../index.html">
+  <img src="../_static/Logo_and_CUDA.png" class="logo" alt="Logo"/>
+</a>
+
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <ul>
+<li class="toctree-l1"><a class="reference internal" href="../index.html">CUPTI</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../overview/overview.html">Overview</a></li>
+</ul>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../release-notes/release-topic.html">1. Release Notes</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../main/main.html">2. Usage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../library-support/library-support.html">3. Library support</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../special-configurations/special-configurations.html">4. Special Configurations</a></li>
+<li class="toctree-l1"><a class="reference internal" href="modules.html">5. Modules</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">6. Data Structures</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity.html">6.1. CUpti_Activity</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_a_p_i.html">6.2. CUpti_ActivityAPI</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_auto_boost_state.html">6.3. CUpti_ActivityAutoBoostState</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_branch.html">6.4. CUpti_ActivityBranch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_branch2.html">6.5. CUpti_ActivityBranch2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_cdp_kernel.html">6.6. CUpti_ActivityCdpKernel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_context.html">6.7. CUpti_ActivityContext</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_context2.html">6.8. CUpti_ActivityContext2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_cuda_event.html">6.9. CUpti_ActivityCudaEvent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device.html">6.10. CUpti_ActivityDevice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device2.html">6.11. CUpti_ActivityDevice2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device3.html">6.12. CUpti_ActivityDevice3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device4.html">6.13. CUpti_ActivityDevice4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device5.html">6.14. CUpti_ActivityDevice5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_device_attribute.html">6.15. CUpti_ActivityDeviceAttribute</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_environment.html">6.16. CUpti_ActivityEnvironment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_event.html">6.17. CUpti_ActivityEvent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_event_instance.html">6.18. CUpti_ActivityEventInstance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_external_correlation.html">6.19. CUpti_ActivityExternalCorrelation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_function.html">6.20. CUpti_ActivityFunction</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_global_access.html">6.21. CUpti_ActivityGlobalAccess</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_global_access2.html">6.22. CUpti_ActivityGlobalAccess2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_global_access3.html">6.23. CUpti_ActivityGlobalAccess3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_graph_trace.html">6.24. CUpti_ActivityGraphTrace</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_graph_trace2.html">6.25. CUpti_ActivityGraphTrace2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instantaneous_event.html">6.26. CUpti_ActivityInstantaneousEvent</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instantaneous_event_instance.html">6.27. CUpti_ActivityInstantaneousEventInstance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instantaneous_metric.html">6.28. CUpti_ActivityInstantaneousMetric</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instantaneous_metric_instance.html">6.29. CUpti_ActivityInstantaneousMetricInstance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instruction_correlation.html">6.30. CUpti_ActivityInstructionCorrelation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_instruction_execution.html">6.31. CUpti_ActivityInstructionExecution</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_jit.html">6.32. CUpti_ActivityJit</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_jit2.html">6.33. CUpti_ActivityJit2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel.html">6.34. CUpti_ActivityKernel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel2.html">6.35. CUpti_ActivityKernel2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel3.html">6.36. CUpti_ActivityKernel3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel4.html">6.37. CUpti_ActivityKernel4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel5.html">6.38. CUpti_ActivityKernel5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel6.html">6.39. CUpti_ActivityKernel6</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel7.html">6.40. CUpti_ActivityKernel7</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel8.html">6.41. CUpti_ActivityKernel8</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_kernel9.html">6.42. CUpti_ActivityKernel9</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_marker.html">6.43. CUpti_ActivityMarker</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_marker2.html">6.44. CUpti_ActivityMarker2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_marker_data.html">6.45. CUpti_ActivityMarkerData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy.html">6.46. CUpti_ActivityMemcpy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy3.html">6.47. CUpti_ActivityMemcpy3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy4.html">6.48. CUpti_ActivityMemcpy4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy5.html">6.49. CUpti_ActivityMemcpy5</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p.html">6.50. CUpti_ActivityMemcpyPtoP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p2.html">6.51. CUpti_ActivityMemcpyPtoP2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p3.html">6.52. CUpti_ActivityMemcpyPtoP3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p4.html">6.53. CUpti_ActivityMemcpyPtoP4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memory.html">6.54. CUpti_ActivityMemory</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memory2.html">6.55. CUpti_ActivityMemory2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memory3.html">6.56. CUpti_ActivityMemory3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memory_pool.html">6.57. CUpti_ActivityMemoryPool</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memory_pool2.html">6.58. CUpti_ActivityMemoryPool2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memset.html">6.59. CUpti_ActivityMemset</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memset2.html">6.60. CUpti_ActivityMemset2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memset3.html">6.61. CUpti_ActivityMemset3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_memset4.html">6.62. CUpti_ActivityMemset4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_metric.html">6.63. CUpti_ActivityMetric</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_metric_instance.html">6.64. CUpti_ActivityMetricInstance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_module.html">6.65. CUpti_ActivityModule</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_name.html">6.66. CUpti_ActivityName</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_nv_link.html">6.67. CUpti_ActivityNvLink</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_nv_link2.html">6.68. CUpti_ActivityNvLink2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_nv_link3.html">6.69. CUpti_ActivityNvLink3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_nv_link4.html">6.70. CUpti_ActivityNvLink4</a></li>
+<li class="toctree-l2"><a class="reference internal" href="union_c_upti___activity_object_kind_id.html">6.71. CUpti_ActivityObjectKindId</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_open_acc.html">6.72. CUpti_ActivityOpenAcc</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_open_acc_data.html">6.73. CUpti_ActivityOpenAccData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_open_acc_launch.html">6.74. CUpti_ActivityOpenAccLaunch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_open_acc_other.html">6.75. CUpti_ActivityOpenAccOther</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_open_mp.html">6.76. CUpti_ActivityOpenMp</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_overhead.html">6.77. CUpti_ActivityOverhead</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_overhead2.html">6.78. CUpti_ActivityOverhead2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_overhead3.html">6.79. CUpti_ActivityOverhead3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_overhead_command_buffer_full_data.html">6.80. CUpti_ActivityOverheadCommandBufferFullData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_p_c_sampling.html">6.81. CUpti_ActivityPCSampling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_p_c_sampling2.html">6.82. CUpti_ActivityPCSampling2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_p_c_sampling3.html">6.83. CUpti_ActivityPCSampling3</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_p_c_sampling_config.html">6.84. CUpti_ActivityPCSamplingConfig</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_p_c_sampling_record_info.html">6.85. CUpti_ActivityPCSamplingRecordInfo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_pcie.html">6.86. CUpti_ActivityPcie</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_preemption.html">6.87. CUpti_ActivityPreemption</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_shared_access.html">6.88. CUpti_ActivitySharedAccess</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_source_locator.html">6.89. CUpti_ActivitySourceLocator</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_stream.html">6.90. CUpti_ActivityStream</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_synchronization.html">6.91. CUpti_ActivitySynchronization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter.html">6.92. CUpti_ActivityUnifiedMemoryCounter</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter2.html">6.93. CUpti_ActivityUnifiedMemoryCounter2</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter_config.html">6.94. CUpti_ActivityUnifiedMemoryCounterConfig</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___callback_data.html">6.95. CUpti_CallbackData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___event_group_set.html">6.96. CUpti_EventGroupSet</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___event_group_sets.html">6.97. CUpti_EventGroupSets</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___get_cubin_crc_params.html">6.98. CUpti_GetCubinCrcParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___get_sass_to_source_correlation_params.html">6.99. CUpti_GetSassToSourceCorrelationParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___graph_data.html">6.100. CUpti_GraphData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="union_c_upti___metric_value.html">6.101. CUpti_MetricValue</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___module_resource_data.html">6.102. CUpti_ModuleResourceData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___nvtx_data.html">6.103. CUpti_NvtxData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_configuration_info.html">6.104. CUpti_PCSamplingConfigurationInfo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_configuration_info_params.html">6.105. CUpti_PCSamplingConfigurationInfoParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_data.html">6.106. CUpti_PCSamplingData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_disable_params.html">6.107. CUpti_PCSamplingDisableParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_enable_params.html">6.108. CUpti_PCSamplingEnableParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_get_data_params.html">6.109. CUpti_PCSamplingGetDataParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_get_num_stall_reasons_params.html">6.110. CUpti_PCSamplingGetNumStallReasonsParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_get_stall_reasons_params.html">6.111. CUpti_PCSamplingGetStallReasonsParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_p_c_data.html">6.112. CUpti_PCSamplingPCData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_stall_reason.html">6.113. CUpti_PCSamplingStallReason</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_start_params.html">6.114. CUpti_PCSamplingStartParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___p_c_sampling_stop_params.html">6.115. CUpti_PCSamplingStopParams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___begin_pass___params.html">6.116. CUpti_Profiler_BeginPass_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___begin_session___params.html">6.117. CUpti_Profiler_BeginSession_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___counter_data_image_options.html">6.118. CUpti_Profiler_CounterDataImageOptions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___calculate_scratch_buffer_size___params.html">6.119. CUpti_Profiler_CounterDataImage_CalculateScratchBufferSize_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___calculate_size___params.html">6.120. CUpti_Profiler_CounterDataImage_CalculateSize_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___initialize_scratch_buffer___params.html">6.121. CUpti_Profiler_CounterDataImage_InitializeScratchBuffer_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___initialize___params.html">6.122. CUpti_Profiler_CounterDataImage_Initialize_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___de_initialize___params.html">6.123. CUpti_Profiler_DeInitialize_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___device_supported___params.html">6.124. CUpti_Profiler_DeviceSupported_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___disable_profiling___params.html">6.125. CUpti_Profiler_DisableProfiling_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___enable_profiling___params.html">6.126. CUpti_Profiler_EnableProfiling_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___end_pass___params.html">6.127. CUpti_Profiler_EndPass_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___end_session___params.html">6.128. CUpti_Profiler_EndSession_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___flush_counter_data___params.html">6.129. CUpti_Profiler_FlushCounterData_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___get_counter_availability___params.html">6.130. CUpti_Profiler_GetCounterAvailability_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___initialize___params.html">6.131. CUpti_Profiler_Initialize_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___is_pass_collected___params.html">6.132. CUpti_Profiler_IsPassCollected_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___pop_range___params.html">6.133. CUpti_Profiler_PopRange_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___push_range___params.html">6.134. CUpti_Profiler_PushRange_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___set_config___params.html">6.135. CUpti_Profiler_SetConfig_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___profiler___unset_config___params.html">6.136. CUpti_Profiler_UnsetConfig_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___resource_data.html">6.137. CUpti_ResourceData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_disable___params.html">6.138. CUpti_SassMetricsDisable_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_enable___params.html">6.139. CUpti_SassMetricsEnable_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_flush_data___params.html">6.140. CUpti_SassMetricsFlushData_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_get_data_properties___params.html">6.141. CUpti_SassMetricsGetDataProperties_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_set_config___params.html">6.142. CUpti_SassMetricsSetConfig_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics_unset_config___params.html">6.143. CUpti_SassMetricsUnsetConfig_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___config.html">6.144. CUpti_SassMetrics_Config</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___data.html">6.145. CUpti_SassMetrics_Data</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___get_metrics___params.html">6.146. CUpti_SassMetrics_GetMetrics_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___get_num_of_metrics___params.html">6.147. CUpti_SassMetrics_GetNumOfMetrics_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___get_properties___params.html">6.148. CUpti_SassMetrics_GetProperties_Params</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___instance_value.html">6.149. CUpti_SassMetrics_InstanceValue</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___sass_metrics___metric_details.html">6.150. CUpti_SassMetrics_MetricDetails</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___state_data.html">6.151. CUpti_StateData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___stream_attr_data.html">6.152. CUpti_StreamAttrData</a></li>
+<li class="toctree-l2"><a class="reference internal" href="struct_c_upti___synchronize_data.html">6.153. CUpti_SynchronizeData</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="namespaces.html">7. Namespaces</a></li>
+</ul>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../copyright-and-licenses/index.html">Copyright and Licenses</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../notices-header/notices-header.html">Notices</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../index.html">Cupti</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+
+
+<li><a href="../index.html" class="icon icon-home"></a> &raquo;</li>
+<li><span class="section-number">6. </span>Data Structures</li>
+
+      <li class="wy-breadcrumbs-aside">
+      </li>
+<li class="wy-breadcrumbs-aside">
+
+
+  <span>v2024.1.1 |</span>
+
+
+
+  <a href="https://developer.nvidia.com/cupti" class="reference external">Archive</a>
+
+
+  <span>&nbsp;</span>
+</li>
+
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="data-structures">
+<h1><span class="section-number">6. </span>Data Structures<a class="headerlink" href="#data-structures" title="Permalink to this headline"></a></h1>
+<div class="toctree-wrapper compound">
+</div>
+<ul class="simple">
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_buffer_info.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_buffer_info"><span class="std std-ref">CUPTI::PcSamplingUtil::BufferInfo</span></a>: <a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_buffer_info.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_buffer_info"><span class="std std-ref">BufferInfo</span></a> will be stored in the file for every buffer i.e for every call of UtilDumpPcSamplingBufferInFile() API.</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_buffer_info_params.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_buffer_info_params"><span class="std std-ref">CUPTI::PcSamplingUtil::CUptiUtil_GetBufferInfoParams</span></a>: Params for <a class="reference internal" href="namespace_c_u_p_t_i_1_1_pc_sampling_util.html#group___c_u_p_t_i___p_c_s_a_m_p_l_i_n_g___u_t_i_l_i_t_y_1gae4c397f1c21a9baecdc74d38b1b783dd"><span class="std std-ref">CuptiUtilGetBufferInfo</span></a> .</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_header_data_params.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_header_data_params"><span class="std std-ref">CUPTI::PcSamplingUtil::CUptiUtil_GetHeaderDataParams</span></a>: Params for <a class="reference internal" href="namespace_c_u_p_t_i_1_1_pc_sampling_util.html#group___c_u_p_t_i___p_c_s_a_m_p_l_i_n_g___u_t_i_l_i_t_y_1ga873b630c7ec1a2ada140d2f03b6934c4"><span class="std std-ref">CuptiUtilGetHeaderData</span></a> .</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_pc_samp_data_params.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___get_pc_samp_data_params"><span class="std std-ref">CUPTI::PcSamplingUtil::CUptiUtil_GetPcSampDataParams</span></a>: Params for <a class="reference internal" href="namespace_c_u_p_t_i_1_1_pc_sampling_util.html#group___c_u_p_t_i___p_c_s_a_m_p_l_i_n_g___u_t_i_l_i_t_y_1ga454395b5da004e96767fa739178431ce"><span class="std std-ref">CuptiUtilGetPcSampData</span></a> .</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___merge_pc_samp_data_params.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___merge_pc_samp_data_params"><span class="std std-ref">CUPTI::PcSamplingUtil::CUptiUtil_MergePcSampDataParams</span></a>: Params for <a class="reference internal" href="namespace_c_u_p_t_i_1_1_pc_sampling_util.html#group___c_u_p_t_i___p_c_s_a_m_p_l_i_n_g___u_t_i_l_i_t_y_1ga4987e223c4132503d622f29ce5a9546e"><span class="std std-ref">CuptiUtilMergePcSampData</span></a> .</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___put_pc_samp_data_params.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_c_upti_util___put_pc_samp_data_params"><span class="std std-ref">CUPTI::PcSamplingUtil::CUptiUtil_PutPcSampDataParams</span></a>: Params for <a class="reference internal" href="namespace_c_u_p_t_i_1_1_pc_sampling_util.html#group___c_u_p_t_i___p_c_s_a_m_p_l_i_n_g___u_t_i_l_i_t_y_1gab58ca9a7592643aa51e93d938768d754"><span class="std std-ref">CuptiUtilPutPcSampData</span></a> .</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_header.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_header"><span class="std std-ref">CUPTI::PcSamplingUtil::Header</span></a>: <a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_header.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_header"><span class="std std-ref">Header</span></a> info will be stored in file.</p></li>
+<li><p><a class="reference internal" href="struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_pc_sampling_stall_reasons.html#struct_c_u_p_t_i_1_1_pc_sampling_util_1_1_pc_sampling_stall_reasons"><span class="std std-ref">CUPTI::PcSamplingUtil::PcSamplingStallReasons</span></a>: All available stall reasons name and respective indexes will be stored in it.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity.html#struct_c_upti___activity"><span class="std std-ref">CUpti_Activity</span></a>: The base activity record.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_a_p_i.html#struct_c_upti___activity_a_p_i"><span class="std std-ref">CUpti_ActivityAPI</span></a>: The activity record for a driver or runtime API invocation.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_auto_boost_state.html#struct_c_upti___activity_auto_boost_state"><span class="std std-ref">CUpti_ActivityAutoBoostState</span></a>: Device auto boost state structure.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_branch.html#struct_c_upti___activity_branch"><span class="std std-ref">CUpti_ActivityBranch</span></a>: The activity record for source level result branch.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_branch2.html#struct_c_upti___activity_branch2"><span class="std std-ref">CUpti_ActivityBranch2</span></a>: The activity record for source level result branch.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_cdp_kernel.html#struct_c_upti___activity_cdp_kernel"><span class="std std-ref">CUpti_ActivityCdpKernel</span></a>: The activity record for CDP (CUDA Dynamic Parallelism) kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_context.html#struct_c_upti___activity_context"><span class="std std-ref">CUpti_ActivityContext</span></a>: The activity record for a context.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_context2.html#struct_c_upti___activity_context2"><span class="std std-ref">CUpti_ActivityContext2</span></a>: The activity record for a context.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_cuda_event.html#struct_c_upti___activity_cuda_event"><span class="std std-ref">CUpti_ActivityCudaEvent</span></a>: The activity record for CUDA event.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device.html#struct_c_upti___activity_device"><span class="std std-ref">CUpti_ActivityDevice</span></a>: The activity record for a device.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device2.html#struct_c_upti___activity_device2"><span class="std std-ref">CUpti_ActivityDevice2</span></a>: The activity record for a device.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device3.html#struct_c_upti___activity_device3"><span class="std std-ref">CUpti_ActivityDevice3</span></a>: The activity record for a device.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device4.html#struct_c_upti___activity_device4"><span class="std std-ref">CUpti_ActivityDevice4</span></a>: The activity record for a device.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device5.html#struct_c_upti___activity_device5"><span class="std std-ref">CUpti_ActivityDevice5</span></a>: The activity record for a device.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_device_attribute.html#struct_c_upti___activity_device_attribute"><span class="std std-ref">CUpti_ActivityDeviceAttribute</span></a>: The activity record for a device attribute.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_environment.html#struct_c_upti___activity_environment"><span class="std std-ref">CUpti_ActivityEnvironment</span></a>: The activity record for CUPTI environmental data.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_event.html#struct_c_upti___activity_event"><span class="std std-ref">CUpti_ActivityEvent</span></a>: The activity record for a CUPTI event.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_event_instance.html#struct_c_upti___activity_event_instance"><span class="std std-ref">CUpti_ActivityEventInstance</span></a>: The activity record for a CUPTI event with instance information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_external_correlation.html#struct_c_upti___activity_external_correlation"><span class="std std-ref">CUpti_ActivityExternalCorrelation</span></a>: The activity record for correlation with external records.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_function.html#struct_c_upti___activity_function"><span class="std std-ref">CUpti_ActivityFunction</span></a>: The activity record for global/device functions.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_global_access.html#struct_c_upti___activity_global_access"><span class="std std-ref">CUpti_ActivityGlobalAccess</span></a>: The activity record for source-level global access.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_global_access2.html#struct_c_upti___activity_global_access2"><span class="std std-ref">CUpti_ActivityGlobalAccess2</span></a>: The activity record for source-level global access.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_global_access3.html#struct_c_upti___activity_global_access3"><span class="std std-ref">CUpti_ActivityGlobalAccess3</span></a>: The activity record for source-level global access.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_graph_trace.html#struct_c_upti___activity_graph_trace"><span class="std std-ref">CUpti_ActivityGraphTrace</span></a>: The activity record for trace of graph execution.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_graph_trace2.html#struct_c_upti___activity_graph_trace2"><span class="std std-ref">CUpti_ActivityGraphTrace2</span></a>: The activity record for trace of graph execution.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instantaneous_event.html#struct_c_upti___activity_instantaneous_event"><span class="std std-ref">CUpti_ActivityInstantaneousEvent</span></a>: The activity record for an instantaneous CUPTI event.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instantaneous_event_instance.html#struct_c_upti___activity_instantaneous_event_instance"><span class="std std-ref">CUpti_ActivityInstantaneousEventInstance</span></a>: The activity record for an instantaneous CUPTI event with event domain instance information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instantaneous_metric.html#struct_c_upti___activity_instantaneous_metric"><span class="std std-ref">CUpti_ActivityInstantaneousMetric</span></a>: The activity record for an instantaneous CUPTI metric.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instantaneous_metric_instance.html#struct_c_upti___activity_instantaneous_metric_instance"><span class="std std-ref">CUpti_ActivityInstantaneousMetricInstance</span></a>: The instantaneous activity record for a CUPTI metric with instance information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instruction_correlation.html#struct_c_upti___activity_instruction_correlation"><span class="std std-ref">CUpti_ActivityInstructionCorrelation</span></a>: The activity record for source-level sass/source line-by-line correlation.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_instruction_execution.html#struct_c_upti___activity_instruction_execution"><span class="std std-ref">CUpti_ActivityInstructionExecution</span></a>: The activity record for source-level instruction execution.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_jit.html#struct_c_upti___activity_jit"><span class="std std-ref">CUpti_ActivityJit</span></a>: The activity record for JIT operations.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_jit2.html#struct_c_upti___activity_jit2"><span class="std std-ref">CUpti_ActivityJit2</span></a>: The activity record for JIT operations.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel.html#struct_c_upti___activity_kernel"><span class="std std-ref">CUpti_ActivityKernel</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel2.html#struct_c_upti___activity_kernel2"><span class="std std-ref">CUpti_ActivityKernel2</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel3.html#struct_c_upti___activity_kernel3"><span class="std std-ref">CUpti_ActivityKernel3</span></a>: The activity record for a kernel (CUDA 6.5(with sm_52 support) onwards).</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel4.html#struct_c_upti___activity_kernel4"><span class="std std-ref">CUpti_ActivityKernel4</span></a>: The activity record for a kernel (CUDA 9.0(with sm_70 support) onwards).</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel5.html#struct_c_upti___activity_kernel5"><span class="std std-ref">CUpti_ActivityKernel5</span></a>: The activity record for a kernel (CUDA 11.0(with sm_80 support) onwards).</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel6.html#struct_c_upti___activity_kernel6"><span class="std std-ref">CUpti_ActivityKernel6</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel7.html#struct_c_upti___activity_kernel7"><span class="std std-ref">CUpti_ActivityKernel7</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel8.html#struct_c_upti___activity_kernel8"><span class="std std-ref">CUpti_ActivityKernel8</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_kernel9.html#struct_c_upti___activity_kernel9"><span class="std std-ref">CUpti_ActivityKernel9</span></a>: The activity record for kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_marker.html#struct_c_upti___activity_marker"><span class="std std-ref">CUpti_ActivityMarker</span></a>: The activity record providing a marker which is an instantaneous point in time.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_marker2.html#struct_c_upti___activity_marker2"><span class="std std-ref">CUpti_ActivityMarker2</span></a>: The activity record providing a marker which is an instantaneous point in time.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_marker_data.html#struct_c_upti___activity_marker_data"><span class="std std-ref">CUpti_ActivityMarkerData</span></a>: The activity record providing detailed information for a marker.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy.html#struct_c_upti___activity_memcpy"><span class="std std-ref">CUpti_ActivityMemcpy</span></a>: The activity record for memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy3.html#struct_c_upti___activity_memcpy3"><span class="std std-ref">CUpti_ActivityMemcpy3</span></a>: The activity record for memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy4.html#struct_c_upti___activity_memcpy4"><span class="std std-ref">CUpti_ActivityMemcpy4</span></a>: The activity record for memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy5.html#struct_c_upti___activity_memcpy5"><span class="std std-ref">CUpti_ActivityMemcpy5</span></a>: The activity record for memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p.html#struct_c_upti___activity_memcpy_pto_p"><span class="std std-ref">CUpti_ActivityMemcpyPtoP</span></a>: The activity record for peer-to-peer memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p2.html#struct_c_upti___activity_memcpy_pto_p2"><span class="std std-ref">CUpti_ActivityMemcpyPtoP2</span></a>: The activity record for peer-to-peer memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p3.html#struct_c_upti___activity_memcpy_pto_p3"><span class="std std-ref">CUpti_ActivityMemcpyPtoP3</span></a>: The activity record for peer-to-peer memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memcpy_pto_p4.html#struct_c_upti___activity_memcpy_pto_p4"><span class="std std-ref">CUpti_ActivityMemcpyPtoP4</span></a>: The activity record for peer-to-peer memory copies.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memory.html#struct_c_upti___activity_memory"><span class="std std-ref">CUpti_ActivityMemory</span></a>: The activity record for memory.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memory2.html#struct_c_upti___activity_memory2"><span class="std std-ref">CUpti_ActivityMemory2</span></a>: The activity record for memory.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memory3.html#struct_c_upti___activity_memory3"><span class="std std-ref">CUpti_ActivityMemory3</span></a>: The activity record for memory.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memory_pool.html#struct_c_upti___activity_memory_pool"><span class="std std-ref">CUpti_ActivityMemoryPool</span></a>: The activity record for memory pool.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memory_pool2.html#struct_c_upti___activity_memory_pool2"><span class="std std-ref">CUpti_ActivityMemoryPool2</span></a>: The activity record for memory pool.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memset.html#struct_c_upti___activity_memset"><span class="std std-ref">CUpti_ActivityMemset</span></a>: The activity record for memset.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memset2.html#struct_c_upti___activity_memset2"><span class="std std-ref">CUpti_ActivityMemset2</span></a>: The activity record for memset.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memset3.html#struct_c_upti___activity_memset3"><span class="std std-ref">CUpti_ActivityMemset3</span></a>: The activity record for memset.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_memset4.html#struct_c_upti___activity_memset4"><span class="std std-ref">CUpti_ActivityMemset4</span></a>: The activity record for memset.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_metric.html#struct_c_upti___activity_metric"><span class="std std-ref">CUpti_ActivityMetric</span></a>: The activity record for a CUPTI metric.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_metric_instance.html#struct_c_upti___activity_metric_instance"><span class="std std-ref">CUpti_ActivityMetricInstance</span></a>: The activity record for a CUPTI metric with instance information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_module.html#struct_c_upti___activity_module"><span class="std std-ref">CUpti_ActivityModule</span></a>: The activity record for a CUDA module.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_name.html#struct_c_upti___activity_name"><span class="std std-ref">CUpti_ActivityName</span></a>: The activity record providing a name.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_nv_link.html#struct_c_upti___activity_nv_link"><span class="std std-ref">CUpti_ActivityNvLink</span></a>: NVLink information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_nv_link2.html#struct_c_upti___activity_nv_link2"><span class="std std-ref">CUpti_ActivityNvLink2</span></a>: NVLink information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_nv_link3.html#struct_c_upti___activity_nv_link3"><span class="std std-ref">CUpti_ActivityNvLink3</span></a>: NVLink information.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_nv_link4.html#struct_c_upti___activity_nv_link4"><span class="std std-ref">CUpti_ActivityNvLink4</span></a>: NVLink information.</p></li>
+<li><p><a class="reference internal" href="union_c_upti___activity_object_kind_id.html#union_c_upti___activity_object_kind_id"><span class="std std-ref">CUpti_ActivityObjectKindId</span></a>: Identifiers for object kinds as specified by CUpti_ActivityObjectKind.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_open_acc.html#struct_c_upti___activity_open_acc"><span class="std std-ref">CUpti_ActivityOpenAcc</span></a>: The base activity record for OpenAcc records.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_open_acc_data.html#struct_c_upti___activity_open_acc_data"><span class="std std-ref">CUpti_ActivityOpenAccData</span></a>: The activity record for OpenACC data.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_open_acc_launch.html#struct_c_upti___activity_open_acc_launch"><span class="std std-ref">CUpti_ActivityOpenAccLaunch</span></a>: The activity record for OpenACC launch.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_open_acc_other.html#struct_c_upti___activity_open_acc_other"><span class="std std-ref">CUpti_ActivityOpenAccOther</span></a>: The activity record for OpenACC other.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_open_mp.html#struct_c_upti___activity_open_mp"><span class="std std-ref">CUpti_ActivityOpenMp</span></a>: The base activity record for OpenMp records.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_overhead.html#struct_c_upti___activity_overhead"><span class="std std-ref">CUpti_ActivityOverhead</span></a>: The kinds of activity records.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_overhead2.html#struct_c_upti___activity_overhead2"><span class="std std-ref">CUpti_ActivityOverhead2</span></a>: The activity record for CUPTI and driver overheads.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_overhead3.html#struct_c_upti___activity_overhead3"><span class="std std-ref">CUpti_ActivityOverhead3</span></a>: The activity record for CUPTI and driver overheads.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_overhead_command_buffer_full_data.html#struct_c_upti___activity_overhead_command_buffer_full_data"><span class="std std-ref">CUpti_ActivityOverheadCommandBufferFullData</span></a>: The structure to provide additional data for CUPTI_ACTIVITY_OVERHEAD_COMMAND_BUFFER_FULL.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_p_c_sampling.html#struct_c_upti___activity_p_c_sampling"><span class="std std-ref">CUpti_ActivityPCSampling</span></a>: The activity record for PC sampling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_p_c_sampling2.html#struct_c_upti___activity_p_c_sampling2"><span class="std std-ref">CUpti_ActivityPCSampling2</span></a>: The activity record for PC sampling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_p_c_sampling3.html#struct_c_upti___activity_p_c_sampling3"><span class="std std-ref">CUpti_ActivityPCSampling3</span></a>: The activity record for PC sampling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_p_c_sampling_config.html#struct_c_upti___activity_p_c_sampling_config"><span class="std std-ref">CUpti_ActivityPCSamplingConfig</span></a>: PC sampling configuration structure.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_p_c_sampling_record_info.html#struct_c_upti___activity_p_c_sampling_record_info"><span class="std std-ref">CUpti_ActivityPCSamplingRecordInfo</span></a>: The activity record for record status for PC sampling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_pcie.html#struct_c_upti___activity_pcie"><span class="std std-ref">CUpti_ActivityPcie</span></a>: PCI devices information required to construct topology.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_preemption.html#struct_c_upti___activity_preemption"><span class="std std-ref">CUpti_ActivityPreemption</span></a>: The activity record for a preemption of a CDP kernel.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_shared_access.html#struct_c_upti___activity_shared_access"><span class="std std-ref">CUpti_ActivitySharedAccess</span></a>: The activity record for source-level shared access.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_source_locator.html#struct_c_upti___activity_source_locator"><span class="std std-ref">CUpti_ActivitySourceLocator</span></a>: The activity record for source locator.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_stream.html#struct_c_upti___activity_stream"><span class="std std-ref">CUpti_ActivityStream</span></a>: The activity record for CUDA stream.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_synchronization.html#struct_c_upti___activity_synchronization"><span class="std std-ref">CUpti_ActivitySynchronization</span></a>: The activity record for synchronization management.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter.html#struct_c_upti___activity_unified_memory_counter"><span class="std std-ref">CUpti_ActivityUnifiedMemoryCounter</span></a>: The activity record for Unified Memory counters (deprecated in CUDA 7.0)</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter2.html#struct_c_upti___activity_unified_memory_counter2"><span class="std std-ref">CUpti_ActivityUnifiedMemoryCounter2</span></a>: The activity record for Unified Memory counters (CUDA 7.0 and beyond)</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___activity_unified_memory_counter_config.html#struct_c_upti___activity_unified_memory_counter_config"><span class="std std-ref">CUpti_ActivityUnifiedMemoryCounterConfig</span></a>: Unified Memory counters configuration structure.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___callback_data.html#struct_c_upti___callback_data"><span class="std std-ref">CUpti_CallbackData</span></a>: Data passed into a runtime or driver API callback function.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___event_group_set.html#struct_c_upti___event_group_set"><span class="std std-ref">CUpti_EventGroupSet</span></a>: A set of event groups.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___event_group_sets.html#struct_c_upti___event_group_sets"><span class="std std-ref">CUpti_EventGroupSets</span></a>: A set of event group sets.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___get_cubin_crc_params.html#struct_c_upti___get_cubin_crc_params"><span class="std std-ref">CUpti_GetCubinCrcParams</span></a>: Params for cuptiGetCubinCrc.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___get_sass_to_source_correlation_params.html#struct_c_upti___get_sass_to_source_correlation_params"><span class="std std-ref">CUpti_GetSassToSourceCorrelationParams</span></a>: Params for cuptiGetSassToSourceCorrelation.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___graph_data.html#struct_c_upti___graph_data"><span class="std std-ref">CUpti_GraphData</span></a>: CUDA graphs data passed into a resource callback function.</p></li>
+<li><p><a class="reference internal" href="union_c_upti___metric_value.html#union_c_upti___metric_value"><span class="std std-ref">CUpti_MetricValue</span></a>: A metric value.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___module_resource_data.html#struct_c_upti___module_resource_data"><span class="std std-ref">CUpti_ModuleResourceData</span></a>: Module data passed into a resource callback function.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___nvtx_data.html#struct_c_upti___nvtx_data"><span class="std std-ref">CUpti_NvtxData</span></a>: Data passed into a NVTX callback function.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_configuration_info.html#struct_c_upti___p_c_sampling_configuration_info"><span class="std std-ref">CUpti_PCSamplingConfigurationInfo</span></a>: PC sampling configuration information structure.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_configuration_info_params.html#struct_c_upti___p_c_sampling_configuration_info_params"><span class="std std-ref">CUpti_PCSamplingConfigurationInfoParams</span></a>: PC sampling configuration structure.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_data.html#struct_c_upti___p_c_sampling_data"><span class="std std-ref">CUpti_PCSamplingData</span></a>: Collected PC Sampling data.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_disable_params.html#struct_c_upti___p_c_sampling_disable_params"><span class="std std-ref">CUpti_PCSamplingDisableParams</span></a>: Params for cuptiPCSamplingDisable.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_enable_params.html#struct_c_upti___p_c_sampling_enable_params"><span class="std std-ref">CUpti_PCSamplingEnableParams</span></a>: Params for cuptiPCSamplingEnable.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_get_data_params.html#struct_c_upti___p_c_sampling_get_data_params"><span class="std std-ref">CUpti_PCSamplingGetDataParams</span></a>: Params for cuptiPCSamplingEnable.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_get_num_stall_reasons_params.html#struct_c_upti___p_c_sampling_get_num_stall_reasons_params"><span class="std std-ref">CUpti_PCSamplingGetNumStallReasonsParams</span></a>: Params for cuptiPCSamplingGetNumStallReasons.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_get_stall_reasons_params.html#struct_c_upti___p_c_sampling_get_stall_reasons_params"><span class="std std-ref">CUpti_PCSamplingGetStallReasonsParams</span></a>: Params for cuptiPCSamplingGetStallReasons.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_p_c_data.html#struct_c_upti___p_c_sampling_p_c_data"><span class="std std-ref">CUpti_PCSamplingPCData</span></a>: PC Sampling data.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_stall_reason.html#struct_c_upti___p_c_sampling_stall_reason"><span class="std std-ref">CUpti_PCSamplingStallReason</span></a>: PC Sampling stall reasons.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_start_params.html#struct_c_upti___p_c_sampling_start_params"><span class="std std-ref">CUpti_PCSamplingStartParams</span></a>: Params for cuptiPCSamplingStart.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___p_c_sampling_stop_params.html#struct_c_upti___p_c_sampling_stop_params"><span class="std std-ref">CUpti_PCSamplingStopParams</span></a>: Params for cuptiPCSamplingStop.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___begin_pass___params.html#struct_c_upti___profiler___begin_pass___params"><span class="std std-ref">CUpti_Profiler_BeginPass_Params</span></a>: Params for cuptiProfilerBeginPass.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___begin_session___params.html#struct_c_upti___profiler___begin_session___params"><span class="std std-ref">CUpti_Profiler_BeginSession_Params</span></a>: Params for cuptiProfilerBeginSession.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___counter_data_image_options.html#struct_c_upti___profiler___counter_data_image_options"><span class="std std-ref">CUpti_Profiler_CounterDataImageOptions</span></a>: Input parameter to define the counterDataImage.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___calculate_scratch_buffer_size___params.html#struct_c_upti___profiler___counter_data_image___calculate_scratch_buffer_size___params"><span class="std std-ref">CUpti_Profiler_CounterDataImage_CalculateScratchBufferSize_Params</span></a>: Params for cuptiProfilerCounterDataImageCalculateScratchBufferSize.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___calculate_size___params.html#struct_c_upti___profiler___counter_data_image___calculate_size___params"><span class="std std-ref">CUpti_Profiler_CounterDataImage_CalculateSize_Params</span></a>: Params for cuptiProfilerCounterDataImageCalculateSize.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___initialize_scratch_buffer___params.html#struct_c_upti___profiler___counter_data_image___initialize_scratch_buffer___params"><span class="std std-ref">CUpti_Profiler_CounterDataImage_InitializeScratchBuffer_Params</span></a>: Params for cuptiProfilerCounterDataImageInitializeScratchBuffer.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___counter_data_image___initialize___params.html#struct_c_upti___profiler___counter_data_image___initialize___params"><span class="std std-ref">CUpti_Profiler_CounterDataImage_Initialize_Params</span></a>: Params for cuptiProfilerCounterDataImageInitialize.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___de_initialize___params.html#struct_c_upti___profiler___de_initialize___params"><span class="std std-ref">CUpti_Profiler_DeInitialize_Params</span></a>: Default parameter for cuptiProfilerDeInitialize.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___device_supported___params.html#struct_c_upti___profiler___device_supported___params"><span class="std std-ref">CUpti_Profiler_DeviceSupported_Params</span></a>: Params for cuptiProfilerDeviceSupported.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___disable_profiling___params.html#struct_c_upti___profiler___disable_profiling___params"><span class="std std-ref">CUpti_Profiler_DisableProfiling_Params</span></a>: Params for cuptiProfilerDisableProfiling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___enable_profiling___params.html#struct_c_upti___profiler___enable_profiling___params"><span class="std std-ref">CUpti_Profiler_EnableProfiling_Params</span></a>: Params for cuptiProfilerEnableProfiling.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___end_pass___params.html#struct_c_upti___profiler___end_pass___params"><span class="std std-ref">CUpti_Profiler_EndPass_Params</span></a>: Params for cuptiProfilerEndPass.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___end_session___params.html#struct_c_upti___profiler___end_session___params"><span class="std std-ref">CUpti_Profiler_EndSession_Params</span></a>: Params for cuptiProfilerEndSession.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___flush_counter_data___params.html#struct_c_upti___profiler___flush_counter_data___params"><span class="std std-ref">CUpti_Profiler_FlushCounterData_Params</span></a>: Params for cuptiProfilerFlushCounterData.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___get_counter_availability___params.html#struct_c_upti___profiler___get_counter_availability___params"><span class="std std-ref">CUpti_Profiler_GetCounterAvailability_Params</span></a>: Params for cuptiProfilerGetCounterAvailability.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___initialize___params.html#struct_c_upti___profiler___initialize___params"><span class="std std-ref">CUpti_Profiler_Initialize_Params</span></a>: Default parameter for cuptiProfilerInitialize.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___is_pass_collected___params.html#struct_c_upti___profiler___is_pass_collected___params"><span class="std std-ref">CUpti_Profiler_IsPassCollected_Params</span></a>: Params for cuptiProfilerIsPassCollected.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___pop_range___params.html#struct_c_upti___profiler___pop_range___params"><span class="std std-ref">CUpti_Profiler_PopRange_Params</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___push_range___params.html#struct_c_upti___profiler___push_range___params"><span class="std std-ref">CUpti_Profiler_PushRange_Params</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___set_config___params.html#struct_c_upti___profiler___set_config___params"><span class="std std-ref">CUpti_Profiler_SetConfig_Params</span></a>: Params for cuptiProfilerSetConfig.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___profiler___unset_config___params.html#struct_c_upti___profiler___unset_config___params"><span class="std std-ref">CUpti_Profiler_UnsetConfig_Params</span></a>: Params for cuptiProfilerUnsetConfig.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___resource_data.html#struct_c_upti___resource_data"><span class="std std-ref">CUpti_ResourceData</span></a>: Data passed into a resource callback function.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_disable___params.html#struct_c_upti___sass_metrics_disable___params"><span class="std std-ref">CUpti_SassMetricsDisable_Params</span></a>: Params for cuptiSassMetricsDisable.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_enable___params.html#struct_c_upti___sass_metrics_enable___params"><span class="std std-ref">CUpti_SassMetricsEnable_Params</span></a>: Params for cuptiSassMetricsEnable.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_flush_data___params.html#struct_c_upti___sass_metrics_flush_data___params"><span class="std std-ref">CUpti_SassMetricsFlushData_Params</span></a>: Params for cuptiSassMetricsFlushData.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_get_data_properties___params.html#struct_c_upti___sass_metrics_get_data_properties___params"><span class="std std-ref">CUpti_SassMetricsGetDataProperties_Params</span></a>: Params for cuptiSassMetricsGetDataProperties.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_set_config___params.html#struct_c_upti___sass_metrics_set_config___params"><span class="std std-ref">CUpti_SassMetricsSetConfig_Params</span></a>: Params for cuptiSassMetricsSetConfig.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics_unset_config___params.html#struct_c_upti___sass_metrics_unset_config___params"><span class="std std-ref">CUpti_SassMetricsUnsetConfig_Params</span></a>: Params for cuptiSassMetricsUnsetConfig.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___config.html#struct_c_upti___sass_metrics___config"><span class="std std-ref">CUpti_SassMetrics_Config</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___data.html#struct_c_upti___sass_metrics___data"><span class="std std-ref">CUpti_SassMetrics_Data</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___get_metrics___params.html#struct_c_upti___sass_metrics___get_metrics___params"><span class="std std-ref">CUpti_SassMetrics_GetMetrics_Params</span></a>: Params for cuptiSassMetricsGetMetrics.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___get_num_of_metrics___params.html#struct_c_upti___sass_metrics___get_num_of_metrics___params"><span class="std std-ref">CUpti_SassMetrics_GetNumOfMetrics_Params</span></a>: Params for cuptiSassMetricsGetNumOfMetrics.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___get_properties___params.html#struct_c_upti___sass_metrics___get_properties___params"><span class="std std-ref">CUpti_SassMetrics_GetProperties_Params</span></a>: Params for cuptiSassMetricsGetProperties.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___instance_value.html#struct_c_upti___sass_metrics___instance_value"><span class="std std-ref">CUpti_SassMetrics_InstanceValue</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___sass_metrics___metric_details.html#struct_c_upti___sass_metrics___metric_details"><span class="std std-ref">CUpti_SassMetrics_MetricDetails</span></a></p></li>
+<li><p><a class="reference internal" href="struct_c_upti___state_data.html#struct_c_upti___state_data"><span class="std std-ref">CUpti_StateData</span></a>: Data passed into a State callback function.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___stream_attr_data.html#struct_c_upti___stream_attr_data"><span class="std std-ref">CUpti_StreamAttrData</span></a>: Stream attribute data passed into a resource callback function for CUPTI_CBID_RESOURCE_STREAM_ATTRIBUTE_CHANGED callback.</p></li>
+<li><p><a class="reference internal" href="struct_c_upti___synchronize_data.html#struct_c_upti___synchronize_data"><span class="std std-ref">CUpti_SynchronizeData</span></a>: Data passed into a synchronize callback function.</p></li>
+<li><p><a class="reference internal" href="struct_n_v_1_1_cupti_1_1_checkpoint_1_1_c_upti___checkpoint.html#struct_n_v_1_1_cupti_1_1_checkpoint_1_1_c_upti___checkpoint"><span class="std std-ref">NV::Cupti::Checkpoint::CUpti_Checkpoint</span></a>: Configuration and handle for a CUPTI Checkpoint.</p></li>
+</ul>
+</section>
+
+
+           </div>
+          </div>
+          <footer>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2018-2024, NVIDIA Corporation &amp; Affiliates. All rights reserved.
+      <span class="lastupdated">Last updated on Mar 15, 2024.
+      </span></p>
+  </div>
+
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script>
+ 
+
+
+
+</body>
+</html>
