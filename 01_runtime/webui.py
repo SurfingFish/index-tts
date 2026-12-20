@@ -1,3 +1,4 @@
+import html
 import os
 import sys
 import threading
@@ -24,7 +25,14 @@ from indextts.app_services.synthesis_service import (
     parse_sentences,
     read_text_file,
 )
-from indextts.app_services.voice_library import VoiceLibraryManager
+from indextts.app_services.voice_library import (
+    MAX_UPLOAD_SIZE_MB,
+    MIN_AUDIO_DURATION_SEC,
+    SUPPORTED_AUDIO_LABEL,
+    SUPPORTED_VIDEO_LABEL,
+    VoiceLibraryManager,
+    VoiceUploadResult,
+)
 
 configure_local_network_env()
 
@@ -62,7 +70,77 @@ CUSTOM_CSS = """
     font-size: 13px;
     line-height: 1.6;
 }
+.scope-box {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a;
+    font-size: 13px;
+    line-height: 1.65;
+    margin-bottom: 8px;
+}
+.diag-ok {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    color: #065f46;
+    font-size: 13px;
+    line-height: 1.65;
+}
+.diag-err {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
+    font-size: 13px;
+    line-height: 1.65;
+}
+.diag-err ul, .diag-ok ul {
+    margin: 6px 0 0 18px;
+    padding: 0;
+}
 """
+
+
+UPLOAD_SCOPE_HTML = (
+    "<div class='scope-box'>"
+    "<b>📋 参考音色上传适用范围与规范</b><br>"
+    f"• <b>支持音频格式</b>：{SUPPORTED_AUDIO_LABEL}<br>"
+    f"• <b>支持视频格式（自动提取人声音轨）</b>：{SUPPORTED_VIDEO_LABEL}<br>"
+    f"• <b>时长与质量要求</b>：建议 <b>3 ~ 10 秒</b> 清晰单人声（最短 ≥ {MIN_AUDIO_DURATION_SEC:.0f} 秒，禁止纯静音；超过 10 秒推理时自动截取前 10 秒）<br>"
+    f"• <b>单文件体积上限</b>：≤ {MAX_UPLOAD_SIZE_MB} MB"
+    "</div>"
+)
+
+
+def _render_upload_diagnostic(res: VoiceUploadResult) -> str:
+    esc_title = html.escape(res.title)
+    esc_reason = html.escape(res.reason)
+    esc_code = html.escape(res.error_code)
+    tips_html = ""
+    if res.suggestions:
+        items = "".join(f"<li>{html.escape(s)}</li>" for s in res.suggestions)
+        heading = "优化建议" if res.ok else "改进方案 / 解决步骤"
+        tips_html = f"<div style='margin-top:6px;'><b>💡 {heading}：</b><ul>{items}</ul></div>"
+
+    if res.ok:
+        return (
+            f"<div class='diag-ok'>"
+            f"<b>✅ {esc_title}</b><br>"
+            f"{esc_reason}"
+            f"{tips_html}"
+            f"</div>"
+        )
+    return (
+        f"<div class='diag-err'>"
+        f"<b>❌ 上传/解析失败：{esc_title}</b> <code style='opacity:0.8'>[{esc_code}]</code><br>"
+        f"<b>失败原因：</b>{esc_reason}"
+        f"{tips_html}"
+        f"</div>"
+    )
 
 
 def build_demo(
@@ -117,6 +195,7 @@ def build_demo(
             preview,
             vm.get_table_rows(),
             gr.update(choices=choices, value=selected),
+            preview,
         )
 
     def on_upload_text_file(file_path):
@@ -138,15 +217,38 @@ def build_demo(
             preview_lines.append(f"...（其余 {len(sents) - 30} 句已省略预览）")
         return f"共解析出 **{len(sents)}** 句：\n\n" + "\n".join(preview_lines)
 
+    def on_precheck_media(media_file):
+        if not media_file:
+            return ""
+        res = vm.precheck_upload(media_file)
+        if not res.ok:
+            gr.Warning(f"{res.title}：{res.reason}")
+        return _render_upload_diagnostic(res)
+
     def on_add_voice(media_file, voice_name, voice_desc):
-        ok, msg, profile = vm.add_voice(media_file, name=voice_name or "", description=voice_desc or "")
-        selected_id = profile.id if profile else None
+        res = vm.add_voice_detailed(media_file, name=voice_name or "", description=voice_desc or "")
+        status_html = _render_upload_diagnostic(res)
+        if not res.ok:
+            gr.Warning(f"{res.title}：{res.reason}")
+            return (
+                status_html,
+                gr.update(),
+                gr.update(),
+                gr.update(),
+                gr.update(),
+                vm.get_table_rows(),
+                gr.update(),
+                gr.update(),
+                gr.update(),
+            )
+
+        gr.Info(res.title)
+        selected_id = res.profile.id if res.profile else None
         dd_main = _voice_dropdown_update(selected_id)
         dd_manage = _voice_dropdown_update(selected_id)
         preview = _voice_preview_path(selected_id)
         rows = vm.get_table_rows()
-        status_md = f"✅ {msg}" if ok else f"❌ {msg}"
-        return status_md, dd_main, preview, dd_manage, rows, "", ""
+        return status_html, dd_main, preview, dd_manage, preview, rows, "", "", None
 
     def on_delete_voice(voice_id):
         ok, msg = vm.delete_voice(voice_id)
@@ -154,19 +256,25 @@ def build_demo(
         new_id = choices[0][1] if choices else None
         preview = _voice_preview_path(new_id)
         rows = vm.get_table_rows()
-        status_md = f"✅ {msg}" if ok else f"❌ {msg}"
+        status_html = (
+            f"<div class='diag-ok'><b>✅ {html.escape(msg)}</b></div>"
+            if ok
+            else f"<div class='diag-err'><b>❌ {html.escape(msg)}</b></div>"
+        )
         return (
-            status_md,
+            status_html,
             gr.update(choices=choices, value=new_id),
             preview,
             gr.update(choices=choices, value=new_id),
+            preview,
             rows,
         )
 
-    def on_generate(voice_id, text_input, uploaded_file, task_label, progress=gr.Progress()):
+    def on_generate(voice_id, text_input, uploaded_file, task_label, speed_mode, progress=gr.Progress()):
         def _cb(frac, desc):
             progress(frac, desc=desc)
 
+        use_fast = str(speed_mode or "").startswith("⚡")
         try:
             with infer_lock:
                 res = svc.synthesize(
@@ -174,6 +282,7 @@ def build_demo(
                     text=text_input,
                     uploaded_text_file=uploaded_file,
                     task_label=task_label or "",
+                    fast_mode=use_fast,
                     progress_cb=_cb,
                 )
             summary = (
@@ -205,6 +314,7 @@ def build_demo(
             gr.update(choices=choices, value=new_id),
             preview,
             gr.update(choices=choices, value=new_id),
+            preview,
             vm.get_table_rows(),
             svc.list_recent_outputs(),
         )
@@ -257,15 +367,16 @@ def build_demo(
                         )
 
                         with gr.Accordion("➕ 快速上传并保存新音色（支持音频或视频自动提取）", open=False):
+                            gr.HTML(value=UPLOAD_SCOPE_HTML)
                             quick_media = gr.File(
-                                label="上传参考音频或参考视频（wav/mp3/flac/mp4/mov 等）",
+                                label="上传参考音频或参考视频（支持 MP3/WAV/MP4 等音视频）",
                                 type="filepath",
                             )
                             with gr.Row():
                                 quick_name = gr.Textbox(label="音色名称", placeholder="例如：新闻男声 / 温柔女声")
                                 quick_desc = gr.Textbox(label="备注（可选）", placeholder="例如：适合课程讲解")
                             quick_save_btn = gr.Button("💾 保存到音色库并选中", variant="secondary")
-                            quick_save_status = gr.Markdown("")
+                            quick_save_status = gr.HTML("")
 
                         gr.Markdown("### ② 输入文字或上传文本文件")
                         text_file_upload = gr.File(
@@ -285,6 +396,14 @@ def build_demo(
                                 scale=3,
                             )
                             preview_parse_btn = gr.Button("🔍 预览分句解析", scale=1)
+                        speed_mode_radio = gr.Radio(
+                            choices=[
+                                "⚡ 极速模式（推荐，缓存音色 + 单束采样，提速约 2~3 倍）",
+                                "🎯 精细模式（3 束搜索，耗时更长）",
+                            ],
+                            value="⚡ 极速模式（推荐，缓存音色 + 单束采样，提速约 2~3 倍）",
+                            label="推理速度模式",
+                        )
                         parse_preview_md = gr.Markdown("")
 
                         generate_btn = gr.Button("🚀 一键解析并生成语音", variant="primary", size="lg")
@@ -317,14 +436,15 @@ def build_demo(
                 with gr.Row():
                     with gr.Column(scale=4):
                         gr.Markdown("#### 新增音色")
+                        gr.HTML(value=UPLOAD_SCOPE_HTML)
                         lib_media_file = gr.File(
-                            label="上传参考音频或参考视频",
+                            label="上传参考音频或参考视频（支持 MP3/WAV/MP4 等音视频）",
                             type="filepath",
                         )
                         lib_voice_name = gr.Textbox(label="音色名称", placeholder="请输入易于识别的音色名称")
                         lib_voice_desc = gr.Textbox(label="音色备注（可选）", placeholder="例如：沉稳男声、解说风格")
                         lib_save_btn = gr.Button("💾 保存到音色库", variant="primary")
-                        lib_status_md = gr.Markdown("")
+                        lib_status_md = gr.HTML("")
 
                     with gr.Column(scale=6):
                         gr.Markdown("#### 已保存音色列表")
@@ -384,7 +504,7 @@ def build_demo(
         refresh_voices_btn.click(
             on_refresh_voices,
             inputs=[voice_dropdown],
-            outputs=[voice_dropdown, voice_preview, voice_table, manage_voice_dropdown],
+            outputs=[voice_dropdown, voice_preview, voice_table, manage_voice_dropdown, manage_voice_preview],
         )
 
         text_file_upload.change(
@@ -399,6 +519,28 @@ def build_demo(
             outputs=[parse_preview_md],
         )
 
+        quick_media.upload(
+            on_precheck_media,
+            inputs=[quick_media],
+            outputs=[quick_save_status],
+        )
+        quick_media.clear(
+            lambda: "",
+            inputs=[],
+            outputs=[quick_save_status],
+        )
+
+        lib_media_file.upload(
+            on_precheck_media,
+            inputs=[lib_media_file],
+            outputs=[lib_status_md],
+        )
+        lib_media_file.clear(
+            lambda: "",
+            inputs=[],
+            outputs=[lib_status_md],
+        )
+
         quick_save_btn.click(
             on_add_voice,
             inputs=[quick_media, quick_name, quick_desc],
@@ -407,9 +549,11 @@ def build_demo(
                 voice_dropdown,
                 voice_preview,
                 manage_voice_dropdown,
+                manage_voice_preview,
                 voice_table,
                 quick_name,
                 quick_desc,
+                quick_media,
             ],
         )
 
@@ -421,9 +565,11 @@ def build_demo(
                 voice_dropdown,
                 voice_preview,
                 manage_voice_dropdown,
+                manage_voice_preview,
                 voice_table,
                 lib_voice_name,
                 lib_voice_desc,
+                lib_media_file,
             ],
         )
 
@@ -435,13 +581,14 @@ def build_demo(
                 voice_dropdown,
                 voice_preview,
                 manage_voice_dropdown,
+                manage_voice_preview,
                 voice_table,
             ],
         )
 
         generate_btn.click(
             on_generate,
-            inputs=[voice_dropdown, text_input, text_file_upload, task_label_input],
+            inputs=[voice_dropdown, text_input, text_file_upload, task_label_input, speed_mode_radio],
             outputs=[output_audio, generate_status_md, recent_outputs_table],
         )
 
@@ -458,6 +605,7 @@ def build_demo(
                 voice_dropdown,
                 voice_preview,
                 manage_voice_dropdown,
+                manage_voice_preview,
                 voice_table,
                 recent_outputs_table,
             ],
@@ -480,6 +628,7 @@ def build_demo(
                 voice_dropdown,
                 voice_preview,
                 manage_voice_dropdown,
+                manage_voice_preview,
                 voice_table,
                 recent_outputs_table,
             ],

@@ -80,9 +80,42 @@ class IndexTTS:
         self.bigvgan.eval()
         print(">> bigvgan weights restored from:", self.bigvgan_path)
         self.bpe_path = os.path.join(self.model_dir, self.cfg.dataset['bpe_model'])
+        self.tokenizer = spm.SentencePieceProcessor()
+        self.tokenizer.load(self.bpe_path)
+        self.mel_extractor = MelSpectrogramFeatures()
+        self._cond_mel_cache = {}
         self.normalizer = TextNormalizer()
         self.normalizer.load()
         print(">> TextNormalizer loaded")
+
+    def _get_cond_mel(self, audio_prompt: str) -> torch.Tensor:
+        abs_path = os.path.abspath(audio_prompt)
+        try:
+            st = os.stat(abs_path)
+            cache_key = (abs_path, st.st_mtime_ns, st.st_size)
+        except OSError:
+            cache_key = None
+
+        if cache_key and cache_key in self._cond_mel_cache:
+            return self._cond_mel_cache[cache_key]
+
+        audio, sr = torchaudio.load(audio_prompt)
+        audio = torch.mean(audio, dim=0, keepdim=True)
+        if audio.shape[0] > 1:
+            audio = audio[0].unsqueeze(0)
+        if sr != 24000:
+            audio = torchaudio.transforms.Resample(sr, 24000)(audio)
+        max_prompt_samples = int(24000 * self.max_prompt_seconds)
+        if audio.shape[-1] > max_prompt_samples:
+            prompt_seconds = audio.shape[-1] / 24000
+            print(f">> Prompt audio is too long ({prompt_seconds:.2f}s). Truncating to {self.max_prompt_seconds:.1f}s for conditioning.")
+            audio = audio[:, :max_prompt_samples]
+        cond_mel = self.mel_extractor(audio).to(self.device)
+        if cache_key:
+            if len(self._cond_mel_cache) >= 16:
+                self._cond_mel_cache.pop(next(iter(self._cond_mel_cache)))
+            self._cond_mel_cache[cache_key] = cond_mel
+        return cond_mel
 
     def _should_use_deepspeed(self):
         if not self.is_fp16 or not torch.cuda.is_available():
@@ -147,136 +180,187 @@ class IndexTTS:
         code_lens = torch.LongTensor(code_lens).to(device, dtype=dtype)
         return codes, code_lens
 
-    def infer(self, audio_prompt, text, output_path):
-        print(f"origin text:{text}")
+    def infer(self, audio_prompt, text, output_path, temperature=1.0, num_beams=3, length_penalty=0.0, top_p=0.8, top_k=30, repetition_penalty=10.0, max_mel_tokens=600, verbose=False):
         text = self.preprocess_text(text)
-        print(f"normalized text:{text}")
-
-
-        audio, sr = torchaudio.load(audio_prompt)
-        audio = torch.mean(audio, dim=0, keepdim=True)
-        if audio.shape[0] > 1:
-            audio = audio[0].unsqueeze(0)
-        audio = torchaudio.transforms.Resample(sr, 24000)(audio)
-        max_prompt_samples = int(24000 * self.max_prompt_seconds)
-        if audio.shape[-1] > max_prompt_samples:
-            prompt_seconds = audio.shape[-1] / 24000
-            print(f">> Prompt audio is too long ({prompt_seconds:.2f}s). Truncating to {self.max_prompt_seconds:.1f}s for conditioning.")
-            audio = audio[:, :max_prompt_samples]
-        cond_mel = MelSpectrogramFeatures()(audio).to(self.device)
-        print(f"cond_mel shape: {cond_mel.shape}", "dtype:", cond_mel.dtype)
-
+        cond_mel = self._get_cond_mel(audio_prompt)
         auto_conditioning = cond_mel
-
-        tokenizer = spm.SentencePieceProcessor()
-        tokenizer.load(self.bpe_path)
+        cond_mel_lengths = torch.tensor([auto_conditioning.shape[-1]], device=self.device)
+        cond_mel_t = auto_conditioning.transpose(1, 2)
 
         punctuation = ["!", "?", ".", ";", "！", "？", "。", "；"]
         pattern = r"(?<=[{0}])\s*".format("".join(punctuation))
         sentences = [i for i in re.split(pattern, text) if i.strip() != ""]
-        print("sentences:", sentences)
 
-        top_p = .8
-        top_k = 30
-        temperature = 1.0
         autoregressive_batch_size = 1
-        length_penalty = 0.0
-        num_beams = 3
-        repetition_penalty = 10.0
-        max_mel_tokens = 600
         sampling_rate = 24000
-        lang = "EN"
-        lang = "ZH"
         wavs = []
-        print(">> start inference...")
-        
         start_time = time.time()
 
-        for sent in sentences:
-            print(sent)
-            print(i18n("实际输入的目标文本(每句):"), sent)
-            # sent = " ".join([char for char in sent.upper()]) if lang == "ZH" else sent.upper()
-            cleand_text = tokenize_by_CJK_char(sent)
-            # cleand_text = "他 那 像 HONG3 小 孩 似 的 话 , 引 得 人 们 HONG1 堂 大 笑 , 大 家 听 了 一 HONG3 而 散 ."
-            print("cleand_text:", cleand_text)
-            print(i18n("前端处理后的文本(每句):"), cleand_text)
+        with torch.inference_mode():
+            for sent in sentences:
+                cleand_text = tokenize_by_CJK_char(sent)
+                text_tokens = torch.IntTensor(self.tokenizer.encode(cleand_text)).unsqueeze(0).to(self.device)
+                if verbose:
+                    print(f"sent={sent} | tokens={text_tokens.shape[-1]}")
 
-            text_tokens = torch.IntTensor(tokenizer.encode(cleand_text)).unsqueeze(0).to(self.device)
-
-            # text_tokens = F.pad(text_tokens, (0, 1))  # This may not be necessary.
-            # text_tokens = F.pad(text_tokens, (1, 0), value=0)
-            # text_tokens = F.pad(text_tokens, (0, 1), value=1)
-            # text_tokens = text_tokens.to(self.device)
-            print(text_tokens)
-            print(f"text_tokens shape: {text_tokens.shape}, text_tokens type: {text_tokens.dtype}")
-            text_token_syms = [tokenizer.IdToPiece(idx) for idx in text_tokens[0].tolist()]
-            print(text_token_syms)
-            text_len = [text_tokens.size(1)]
-            text_len = torch.IntTensor(text_len).to(self.device)
-            print(text_len)
-
-            with torch.no_grad():
                 with torch.amp.autocast(self.device, enabled=self.dtype is not None, dtype=self.dtype):
-                    codes = self.gpt.inference_speech(auto_conditioning, text_tokens,
-                                                        cond_mel_lengths=torch.tensor([auto_conditioning.shape[-1]],
-                                                                                      device=text_tokens.device),
-                                                        # text_lengths=text_len,
-                                                        do_sample=True,
-                                                        top_p=top_p,
-                                                        top_k=top_k,
-                                                        temperature=temperature,
-                                                        num_return_sequences=autoregressive_batch_size,
-                                                        length_penalty=length_penalty,
-                                                        num_beams=num_beams,
-                                                        repetition_penalty=repetition_penalty,
-                                                        max_generate_length=max_mel_tokens)
-                #codes = codes[:, :-2]
-                code_lens = torch.tensor([codes.shape[-1]], device=codes.device, dtype=codes.dtype)
-                print(codes, type(codes))
-                print(f"codes shape: {codes.shape}, codes type: {codes.dtype}")
-                print(f"code len: {code_lens}")
-                # remove ultra-long silence if exits
-                # temporarily fix the long silence bug.
+                    gen_kwargs = dict(
+                        cond_mel_lengths=cond_mel_lengths,
+                        do_sample=True,
+                        top_p=top_p,
+                        top_k=top_k,
+                        temperature=temperature,
+                        num_return_sequences=autoregressive_batch_size,
+                        num_beams=num_beams,
+                        repetition_penalty=repetition_penalty,
+                        max_generate_length=max_mel_tokens,
+                    )
+                    if num_beams > 1:
+                        gen_kwargs["length_penalty"] = length_penalty
+                    codes = self.gpt.inference_speech(auto_conditioning, text_tokens, **gen_kwargs)
                 codes, code_lens = self.remove_long_silence(codes, silent_token=52, max_consecutive=30)
-                print(codes, type(codes))
-                print(f"fix codes shape: {codes.shape}, codes type: {codes.dtype}")
-                print(f"code len: {code_lens}")
 
-                # latent, text_lens_out, code_lens_out = \
                 with torch.amp.autocast(self.device, enabled=self.dtype is not None, dtype=self.dtype):
-                    latent = \
-                        self.gpt(auto_conditioning, text_tokens,
-                                    torch.tensor([text_tokens.shape[-1]], device=text_tokens.device), codes,
-                                    code_lens*self.gpt.mel_length_compression,
-                                    cond_mel_lengths=torch.tensor([auto_conditioning.shape[-1]], device=text_tokens.device),
-                                    return_latent=True, clip_inputs=False)
-                    latent = latent.transpose(1, 2)
-                    wav, _ = self.bigvgan(latent.transpose(1, 2), auto_conditioning.transpose(1, 2))
+                    latent = self.gpt(
+                        auto_conditioning,
+                        text_tokens,
+                        torch.tensor([text_tokens.shape[-1]], device=text_tokens.device),
+                        codes,
+                        code_lens * self.gpt.mel_length_compression,
+                        cond_mel_lengths=cond_mel_lengths,
+                        return_latent=True,
+                        clip_inputs=False,
+                    )
+                    wav, _ = self.bigvgan(latent, cond_mel_t)
                     wav = wav.squeeze(1).cpu()
 
                 wav = 32767 * wav
-                torch.clip(wav, -32767.0, 32767.0)
-                print(f"wav shape: {wav.shape}")
-                # wavs.append(wav[:, :-512])
+                torch.clip_(wav, -32767.0, 32767.0)
                 wavs.append(wav)
 
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        minutes, seconds = divmod(int(elapsed_time), 60)
-        milliseconds = int((elapsed_time - int(elapsed_time)) * 1000)
-        print(f">> inference done. time: {minutes}:{seconds}.{milliseconds}")
-        print(">> saving wav file")
+        elapsed_time = time.time() - start_time
         wav = torch.cat(wavs, dim=1)
         torchaudio.save(output_path, wav.type(torch.int16), sampling_rate)
-        print(">> wav file saved to:", output_path)
+        print(f">> inference done ({elapsed_time:.2f}s, beams={num_beams}) -> {output_path}")
         return output_path
 
     def infer_fast(self, audio_prompt, text, output_path):
-        # The packaged WebUI exposes a "fast" mode, but this build does not
-        # include a separate optimized inference path. Keep the API stable and
-        # fall back to the standard inference implementation.
-        print(">> infer_fast is not available in this build. Falling back to standard inference.")
-        return self.infer(audio_prompt, text, output_path)
+        """Fast single-beam nucleus sampling path with cached conditioning."""
+        return self.infer(
+            audio_prompt,
+            text,
+            output_path,
+            temperature=0.85,
+            num_beams=1,
+            length_penalty=0.0,
+            top_p=0.8,
+            top_k=30,
+            repetition_penalty=10.0,
+            max_mel_tokens=600,
+        )
+
+    def infer_batch(
+        self,
+        audio_prompt,
+        texts,
+        output_paths,
+        batch_size=5,
+        temperature=0.85,
+        num_beams=1,
+        top_p=0.8,
+        top_k=30,
+        repetition_penalty=10.0,
+        max_mel_tokens=600,
+    ):
+        """True multi-sentence GPU batched inference: runs up to batch_size sentences in parallel on GPU."""
+        assert len(texts) == len(output_paths)
+        if not texts:
+            return []
+        if len(texts) == 1:
+            self.infer(
+                audio_prompt,
+                texts[0],
+                output_paths[0],
+                temperature=temperature,
+                num_beams=num_beams,
+                top_p=top_p,
+                top_k=top_k,
+                repetition_penalty=repetition_penalty,
+                max_mel_tokens=max_mel_tokens,
+            )
+            return list(output_paths)
+
+        start_time = time.time()
+        cond_mel = self._get_cond_mel(audio_prompt)
+        cond_mel_lengths = torch.tensor([cond_mel.shape[-1]], device=self.device)
+        cond_mel_t = cond_mel.transpose(1, 2)
+        sampling_rate = 24000
+
+        # Prepare tokenized tensors for all sentences
+        items = []
+        for orig_idx, (raw_text, out_path) in enumerate(zip(texts, output_paths)):
+            norm_text = self.preprocess_text(raw_text)
+            cleand = tokenize_by_CJK_char(norm_text)
+            toks = torch.IntTensor(self.tokenizer.encode(cleand)).unsqueeze(0).to(self.device)
+            items.append((orig_idx, toks, out_path))
+
+        # Sort by token length so sentences inside each GPU batch have similar lengths (minimizes padding waste)
+        items.sort(key=lambda x: x[1].shape[-1])
+
+        gen_kwargs = dict(
+            cond_mel_lengths=cond_mel_lengths,
+            do_sample=True,
+            top_p=top_p,
+            top_k=top_k,
+            temperature=temperature,
+            num_beams=num_beams,
+            repetition_penalty=repetition_penalty,
+            max_generate_length=max_mel_tokens,
+        )
+        if num_beams > 1:
+            gen_kwargs["length_penalty"] = 0.0
+
+        with torch.inference_mode():
+            for start in range(0, len(items), batch_size):
+                chunk = items[start : start + batch_size]
+                tok_list = [x[1] for x in chunk]
+
+                with torch.amp.autocast(self.device, enabled=self.dtype is not None, dtype=self.dtype):
+                    batch_codes = self.gpt.inference_speech_batch(cond_mel, tok_list, **gen_kwargs)
+
+                # Decode each sentence's codes cleanly through remove_long_silence -> GPT latent -> BigVGAN2
+                for local_i, (_, text_tokens, out_path) in enumerate(chunk):
+                    row = batch_codes[local_i : local_i + 1]
+                    eos_pos = (row[0] == self.stop_mel_token).nonzero(as_tuple=False)
+                    if eos_pos.numel() > 0:
+                        row = row[:, : int(eos_pos[0].item()) + 1]
+
+                    codes, code_lens = self.remove_long_silence(row, silent_token=52, max_consecutive=30)
+                    if codes.shape[-1] == 0:
+                        codes = row[:, :1]
+                        code_lens = torch.tensor([1], device=self.device, dtype=codes.dtype)
+
+                    with torch.amp.autocast(self.device, enabled=self.dtype is not None, dtype=self.dtype):
+                        latent = self.gpt(
+                            cond_mel,
+                            text_tokens,
+                            torch.tensor([text_tokens.shape[-1]], device=self.device),
+                            codes,
+                            code_lens * self.gpt.mel_length_compression,
+                            cond_mel_lengths=cond_mel_lengths,
+                            return_latent=True,
+                            clip_inputs=False,
+                        )
+                        wav, _ = self.bigvgan(latent, cond_mel_t)
+                        wav = wav.squeeze(1).cpu()
+
+                    wav = 32767 * wav
+                    torch.clip_(wav, -32767.0, 32767.0)
+                    torchaudio.save(out_path, wav.type(torch.int16), sampling_rate)
+
+        elapsed = time.time() - start_time
+        print(f">> batch inference done ({elapsed:.2f}s for {len(texts)} sentences, batch_size={batch_size}, beams={num_beams})")
+        return list(output_paths)
 
 
 if __name__ == "__main__":

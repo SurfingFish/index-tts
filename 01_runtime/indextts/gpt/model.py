@@ -3,7 +3,7 @@ import functools
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from transformers import GPT2Config, GPT2PreTrainedModel, LogitsProcessorList
+from transformers import GPT2Config, GPT2PreTrainedModel, LogitsProcessor, LogitsProcessorList
 from transformers.modeling_outputs import CausalLMOutputWithCrossAttentions
 from transformers.utils.model_parallel_utils import (assert_device_map,
                                                      get_device_map)
@@ -12,6 +12,22 @@ from indextts.gpt.conformer_encoder import ConformerEncoder
 from indextts.gpt.perceiver import PerceiverResampler
 from indextts.utils.arch_util import AttentionBlock
 from indextts.utils.typical_sampling import TypicalLogitsWarper
+
+
+class MaxConsecutiveSilenceLogitsProcessor(LogitsProcessor):
+    """Prevents GPT from getting trapped in an infinite silence-token (52) loop after commas."""
+
+    def __init__(self, silent_token: int = 52, max_consecutive: int = 14):
+        self.silent_token = silent_token
+        self.max_consecutive = max_consecutive
+
+    def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor) -> torch.FloatTensor:
+        if input_ids.shape[1] >= self.max_consecutive:
+            recent = input_ids[:, -self.max_consecutive:]
+            stuck_mask = (recent == self.silent_token).all(dim=1)
+            if stuck_mask.any():
+                scores[stuck_mask, self.silent_token] = float("-inf")
+        return scores
 
 
 def null_position_embeddings(range, dim):
@@ -614,9 +630,79 @@ class UnifiedVoice(nn.Module):
             inputs = torch.cat([fake_inputs, input_tokens], dim=1)
 
         logits_processor = LogitsProcessorList([TypicalLogitsWarper(mass=typical_mass)]) if typical_sampling else LogitsProcessorList()
+        logits_processor.append(MaxConsecutiveSilenceLogitsProcessor(silent_token=52, max_consecutive=14))
         max_length = trunc_index + self.max_mel_tokens - 1 if max_generate_length is None else trunc_index + max_generate_length
         gen = self.inference_model.generate(inputs, bos_token_id=self.start_mel_token, pad_token_id=self.stop_mel_token,
                                             eos_token_id=self.stop_mel_token,
                                             max_length=max_length, logits_processor=logits_processor,
                                             num_return_sequences=num_return_sequences, **hf_generate_kwargs)
+        return gen[:, trunc_index:]
+
+    def inference_speech_batch(
+        self,
+        speech_conditioning_latent,
+        text_inputs_list,
+        cond_mel_lengths=None,
+        max_generate_length=None,
+        typical_sampling=False,
+        typical_mass=0.9,
+        **hf_generate_kwargs,
+    ):
+        """Batched speech code generation for multiple sentences sharing the same speaker conditioning."""
+        batch_size = len(text_inputs_list)
+        device = text_inputs_list[0].device
+
+        # Compute speaker conditioning once and expand across the batch
+        conds = self.get_conditioning(speech_conditioning_latent, cond_mel_lengths)
+        conds_batch = conds.expand(batch_size, -1, -1).contiguous()
+        cond_len = conds_batch.shape[1]
+
+        # Align each sentence with [start_text_token, ...tokens..., stop_text_token]
+        aligned_list = []
+        lengths = []
+        for t in text_inputs_list:
+            t_pad = F.pad(t, (0, 1), value=self.stop_text_token)
+            t_aligned, _ = self.build_aligned_inputs_and_targets(t_pad, self.start_text_token, self.stop_text_token)
+            aligned_list.append(t_aligned.squeeze(0))
+            lengths.append(t_aligned.shape[1])
+
+        max_text_len = max(lengths)
+        padded_text = torch.full(
+            (batch_size, max_text_len),
+            fill_value=self.stop_text_token,
+            dtype=aligned_list[0].dtype,
+            device=device,
+        )
+        attn_mask = torch.zeros((batch_size, cond_len + max_text_len + 1), dtype=torch.long, device=device)
+        attn_mask[:, :cond_len] = 1
+        attn_mask[:, -1] = 1  # start_mel_token
+
+        for i, seq in enumerate(aligned_list):
+            seq_len = seq.shape[0]
+            padded_text[i, :seq_len] = seq
+            attn_mask[i, cond_len : cond_len + seq_len] = 1
+
+        text_emb = self.text_embedding(padded_text) + self.text_pos_embedding(padded_text)
+        emb = torch.cat([conds_batch, text_emb], dim=1)
+        self.inference_model.store_mel_emb(emb)
+
+        inputs = torch.full((batch_size, emb.shape[1] + 1), fill_value=1, dtype=torch.long, device=device)
+        inputs[:, -1] = self.start_mel_token
+        trunc_index = inputs.shape[1]
+
+        logits_processor = LogitsProcessorList([TypicalLogitsWarper(mass=typical_mass)]) if typical_sampling else LogitsProcessorList()
+        logits_processor.append(MaxConsecutiveSilenceLogitsProcessor(silent_token=52, max_consecutive=14))
+        max_length = trunc_index + self.max_mel_tokens - 1 if max_generate_length is None else trunc_index + max_generate_length
+
+        gen = self.inference_model.generate(
+            inputs,
+            attention_mask=attn_mask,
+            bos_token_id=self.start_mel_token,
+            pad_token_id=self.stop_mel_token,
+            eos_token_id=self.stop_mel_token,
+            max_length=max_length,
+            logits_processor=logits_processor,
+            num_return_sequences=1,
+            **hf_generate_kwargs,
+        )
         return gen[:, trunc_index:]

@@ -73,18 +73,75 @@ def _read_docx_text(path: Path) -> str:
     return "\n".join(paragraphs)
 
 
+def clean_cjk_spacing(text: str) -> str:
+    """Remove redundant spaces between CJK characters and Chinese punctuation that can trigger premature EOS."""
+    s = re.sub(r"[\t\r]+", " ", text)
+    # Remove spaces adjacent to Chinese punctuation
+    s = re.sub(r"\s*([，。！？；：、])\s*", r"\1", s)
+    # Remove spaces directly between CJK characters
+    s = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", s)
+    # Collapse remaining repeated spaces
+    s = re.sub(r" {2,}", " ", s)
+    return s.strip()
+
+
+def count_spoken_units(text: str) -> int:
+    """Estimate speakable units (CJK chars + English words + digits)."""
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+    words = len(re.findall(r"[A-Za-z]+", text))
+    digits = len(re.findall(r"\d", text))
+    return cjk + words + digits
+
+
+def min_expected_duration_sec(text: str) -> float:
+    """Minimum physically plausible speech duration for a sentence to detect premature GPT truncation."""
+    units = count_spoken_units(text)
+    if units <= 2:
+        return 0.35
+    if units <= 6:
+        return max(0.7, units * 0.16)
+    return max(1.2, units * 0.195)
+
+
+def get_wav_duration_sec(wav_path: Path) -> float:
+    try:
+        with wave.open(str(wav_path), "rb") as wf:
+            rate = wf.getframerate()
+            return round(wf.getnframes() / float(rate), 2) if rate > 0 else 0.0
+    except Exception:
+        return 0.0
+
+
+def split_clauses_for_fallback(sentence: str) -> List[str]:
+    """Split a long multi-comma sentence into smaller clauses when whole-sentence synthesis truncates."""
+    parts = [p.strip() for p in re.split(r"(?<=[，,；;：:])\s*", sentence) if p.strip()]
+    if len(parts) <= 1:
+        return [sentence]
+    # Merge tiny leading prefixes like "3、" or "一，" with the following clause
+    merged: List[str] = []
+    for p in parts:
+        if merged and count_spoken_units(merged[-1]) <= 2:
+            merged[-1] = merged[-1] + p
+        else:
+            merged.append(p)
+    if len(merged) >= 2 and count_spoken_units(merged[-1]) <= 2:
+        merged[-2] = merged[-2] + merged[-1]
+        merged.pop()
+    return merged if len(merged) > 1 else [sentence]
+
+
 def parse_sentences(text: str) -> List[str]:
     """Clean and split input text into speakable sentences."""
     if not text or not text.strip():
         return []
     sentences: List[str] = []
     for line in text.splitlines():
-        line = line.strip()
+        line = clean_cjk_spacing(line)
         if not line:
             continue
         parts = re.split(r"(?<=[。！？；!?.;])\s*", line)
         for p in parts:
-            p = p.strip()
+            p = clean_cjk_spacing(p)
             if p:
                 sentences.append(p)
     return sentences
@@ -144,6 +201,7 @@ class SynthesisService:
         text: str,
         uploaded_text_file: Optional[str] = None,
         task_label: str = "",
+        fast_mode: bool = True,
         progress_cb: Optional[Callable[[float, str], None]] = None,
     ) -> SynthesisResult:
         if not voice_id:
@@ -185,16 +243,34 @@ class SynthesisService:
         engine = self.get_engine()
         t0 = time.time()
         intermediate_files: List[Path] = []
+        segment_reports = []
         total = len(sentences)
+        seg_paths = [task_inter_dir / f"seg_{idx:03d}.wav" for idx in range(1, total + 1)]
 
-        for idx, sent in enumerate(sentences, start=1):
+        if fast_mode and total > 1 and hasattr(engine, "infer_batch"):
             if progress_cb:
-                progress_cb((idx - 1) / total, f"正在合成第 {idx}/{total} 句：{sent[:24]}...")
-            seg_path = task_inter_dir / f"seg_{idx:03d}.wav"
-            engine.infer(str(ref_audio_path), sent, str(seg_path))
-            if not seg_path.exists():
-                raise RuntimeError(f"第 {idx} 句音频生成失败：{seg_path}")
-            intermediate_files.append(seg_path)
+                progress_cb(0.1, f"正在 GPU 批量并行合成共 {total} 句...")
+            engine.infer_batch(str(ref_audio_path), sentences, [str(p) for p in seg_paths], batch_size=5)
+            # Run completeness guard on every batched output; only retry/split any truncated segment
+            for idx, (sent, seg_path) in enumerate(zip(sentences, seg_paths), start=1):
+                if progress_cb:
+                    progress_cb(0.75 + 0.2 * (idx / total), f"正在校检第 {idx}/{total} 句完整度...")
+                seg_info = self._verify_or_recover_segment(
+                    engine, str(ref_audio_path), sent, seg_path, task_inter_dir, idx, fast_mode=fast_mode
+                )
+                intermediate_files.append(seg_path)
+                segment_reports.append(seg_info)
+        else:
+            for idx, (sent, seg_path) in enumerate(zip(sentences, seg_paths), start=1):
+                if progress_cb:
+                    progress_cb((idx - 1) / total, f"正在合成第 {idx}/{total} 句：{sent[:24]}...")
+                seg_info = self._synthesize_segment_complete(
+                    engine, str(ref_audio_path), sent, seg_path, task_inter_dir, idx, fast_mode=fast_mode
+                )
+                if not seg_path.exists():
+                    raise RuntimeError(f"第 {idx} 句音频生成失败：{seg_path}")
+                intermediate_files.append(seg_path)
+                segment_reports.append(seg_info)
 
         if progress_cb:
             progress_cb(0.95, "正在拼接最终音频...")
@@ -218,6 +294,7 @@ class SynthesisService:
             "final_audio_path": str(final_audio_path),
             "sentence_count": len(sentences),
             "sentences": sentences,
+            "segment_reports": segment_reports,
             "elapsed_sec": elapsed,
             "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
@@ -239,6 +316,95 @@ class SynthesisService:
             sentences=sentences,
             elapsed_sec=elapsed,
         )
+
+    def _invoke_engine(self, engine, ref_audio_path: str, text: str, output_path: str, fast_mode: bool):
+        if fast_mode and hasattr(engine, "infer_fast"):
+            return engine.infer_fast(ref_audio_path, text, output_path)
+        return engine.infer(ref_audio_path, text, output_path)
+
+    def _synthesize_segment_complete(
+        self,
+        engine,
+        ref_audio_path: str,
+        sentence: str,
+        seg_path: Path,
+        work_dir: Path,
+        idx: int,
+        fast_mode: bool = True,
+    ) -> dict:
+        """Synthesize one sentence and guard against premature GPT truncation via retry + clause-split fallback."""
+        self._invoke_engine(engine, ref_audio_path, sentence, str(seg_path), fast_mode=fast_mode)
+        return self._verify_or_recover_segment(
+            engine, ref_audio_path, sentence, seg_path, work_dir, idx, fast_mode=fast_mode
+        )
+
+    def _verify_or_recover_segment(
+        self,
+        engine,
+        ref_audio_path: str,
+        sentence: str,
+        seg_path: Path,
+        work_dir: Path,
+        idx: int,
+        fast_mode: bool = True,
+    ) -> dict:
+        """Verify an already-generated segment WAV is complete; retry or clause-split only if truncated."""
+        min_dur = min_expected_duration_sec(sentence)
+        units = count_spoken_units(sentence)
+        retries = 0
+        fallback_split = False
+
+        if not seg_path.exists():
+            self._invoke_engine(engine, ref_audio_path, sentence, str(seg_path), fast_mode=fast_mode)
+        best_dur = get_wav_duration_sec(seg_path)
+
+        # If audio is suspiciously short (premature EOS), retry up to 2 times keeping the best candidate
+        if best_dur < min_dur:
+            best_backup = work_dir / f".seg_{idx:03d}_best.wav"
+            shutil.copy2(seg_path, best_backup)
+            for attempt in range(2):
+                retries += 1
+                cand = work_dir / f".seg_{idx:03d}_retry_{attempt + 1}.wav"
+                self._invoke_engine(engine, ref_audio_path, sentence, str(cand), fast_mode=fast_mode)
+                cand_dur = get_wav_duration_sec(cand)
+                if cand_dur > best_dur:
+                    best_dur = cand_dur
+                    shutil.copy2(cand, best_backup)
+                try:
+                    cand.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if best_dur >= min_dur:
+                    break
+            shutil.move(str(best_backup), str(seg_path))
+
+        # Final fallback: if still truncated and sentence has multiple comma clauses, split and synthesize each clause
+        if best_dur < min_dur:
+            clauses = split_clauses_for_fallback(sentence)
+            if len(clauses) > 1:
+                fallback_split = True
+                clause_wavs: List[Path] = []
+                for c_idx, clause in enumerate(clauses, start=1):
+                    c_path = work_dir / f".seg_{idx:03d}_clause_{c_idx}.wav"
+                    self._invoke_engine(engine, ref_audio_path, clause, str(c_path), fast_mode=fast_mode)
+                    clause_wavs.append(c_path)
+                concat_wav_files(clause_wavs, seg_path, pause_ms=90)
+                best_dur = get_wav_duration_sec(seg_path)
+                for cp in clause_wavs:
+                    try:
+                        cp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        return {
+            "index": idx,
+            "text": sentence,
+            "spoken_units": units,
+            "min_expected_sec": round(min_dur, 2),
+            "actual_duration_sec": best_dur,
+            "retries": retries,
+            "fallback_split": fallback_split,
+        }
 
     def list_recent_outputs(self, limit: int = 20) -> List[List[str]]:
         output_dir = self.config_manager.get_resolved_paths()["output_dir"]
