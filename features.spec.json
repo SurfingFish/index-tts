@@ -50,6 +50,28 @@
       "verify_target": "tests.acceptance.test_f03_scheduler",
       "max_changed_files": 4,
       "max_attempts": 3
+    },
+    {
+      "id": "F04",
+      "category": "functional",
+      "priority": 4,
+      "depends_on": ["F01", "F02", "F03"],
+      "behavior": "组装真实 IndexTTS 批量自动化服务 BatchAutomationService：将 F01~F03 与 SynthesisService、VoiceLibraryManager 及共享 infer_lock 打通，按目录配置的音色名/ID 解析音色并生成目标 WAV 到配置 output 目录，与手动合成共享 GPU 锁防显存并发冲突。",
+      "contract_module": "01_runtime/indextts/app_services/batch_service.py",
+      "verify_target": "tests.acceptance.test_f04_batch_tts_integration",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F05",
+      "category": "functional",
+      "priority": 5,
+      "depends_on": ["F04"],
+      "behavior": "在 webui.py 集成“自动批量转语音”网页配置面板：支持网页配置监听目录与音色库映射（写入 application.properties）、配置定时开关/间隔/输出目录、启停与手动触发扫描、刷新运行状态，同步音色库增删，且不破坏原有手动合成与既有探活基线。",
+      "contract_module": "01_runtime/webui.py",
+      "verify_target": "tests.acceptance.test_f05_webui_batch_tab",
+      "max_changed_files": 4,
+      "max_attempts": 3
     }
   ]
 }

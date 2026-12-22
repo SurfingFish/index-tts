@@ -236,6 +236,27 @@ def cmd_accept(fid):
     sys.exit(0)
 
 
+def cmd_sync_spec():
+    spec = load_spec()
+    state = load_state()
+    state["spec_sha256"] = spec_sha256()
+    added = []
+    for f in spec["features"]:
+        fid = f["id"]
+        if fid not in state["features"]:
+            state["features"][fid] = {
+                "state": "not_active",
+                "ever_passed": False,
+                "attempts": 0,
+                "origin_base_sha": None,
+                "evidence_commit": None,
+                "log_path": None,
+            }
+            added.append(fid)
+    save_state(state)
+    print(f"[SYNC SPEC OK] added={added} | spec_sha256={state['spec_sha256'][:16]}...")
+
+
 def cmd_stamp(fid):
     state = load_state()
     st = state["features"][fid]
@@ -248,10 +269,12 @@ def cmd_stamp(fid):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("Usage: gate_check.py [init|status|start|precheck|accept|stamp] [ID]")
+        sys.exit("Usage: gate_check.py [init|sync-spec|status|start|precheck|accept|stamp] [ID]")
     cmd = sys.argv[1]
     if cmd == "init":
         cmd_init()
+    elif cmd == "sync-spec":
+        cmd_sync_spec()
     elif cmd == "status":
         cmd_status()
     elif cmd == "start":
