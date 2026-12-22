@@ -19,6 +19,7 @@ if indextts_dir not in sys.path:
 import gradio as gr
 
 from config import configure_local_network_env, webui_host, webui_port_infer_tts
+from indextts.app_services.batch_service import BatchAutomationService
 from indextts.app_services.config_manager import ConfigManager
 from indextts.app_services.synthesis_service import (
     SynthesisService,
@@ -143,15 +144,87 @@ def _render_upload_diagnostic(res: VoiceUploadResult) -> str:
     )
 
 
+def _render_action_feedback(ok: bool, message: str) -> str:
+    esc_msg = html.escape(str(message or ""))
+    if ok:
+        return f"<div class='diag-ok'><b>✅ {esc_msg}</b></div>"
+    return f"<div class='diag-err'><b>❌ {esc_msg}</b></div>"
+
+
+def _format_failed_records_rows(snapshot: dict) -> list:
+    rows = []
+    for rec in snapshot.get("failed_records", []) or []:
+        rows.append(
+            [
+                str(rec.get("path", "")),
+                str(rec.get("voice", "")),
+                str(rec.get("error_type", "")),
+                str(rec.get("error", "")),
+                str(rec.get("failed_at", "")),
+            ]
+        )
+    return rows
+
+
+def _render_batch_status_html(snapshot: dict) -> str:
+    props_path = html.escape(str(snapshot.get("properties_path", "")))
+    sched_cfg = snapshot.get("scheduler_config", {}) or {}
+    status = snapshot.get("status", {}) or {}
+    rules_count = len(snapshot.get("watch_rules_rows", []) or [])
+    failed_count = len(snapshot.get("failed_records", []) or [])
+
+    running = bool(status.get("running", False))
+    busy = bool(status.get("busy", False))
+    enabled = bool(sched_cfg.get("enabled", False))
+    interval_sec = html.escape(str(sched_cfg.get("interval_sec", "")))
+    output_dir = html.escape(str(sched_cfg.get("output_dir", "") or "（未配置）"))
+    total_runs = html.escape(str(status.get("total_runs", 0)))
+    skipped_overlaps = html.escape(str(status.get("skipped_overlaps", 0)))
+    last_run_at = html.escape(str(status.get("last_run_at") or "暂无"))
+    last_error_raw = status.get("last_error")
+    last_error = html.escape(str(last_error_raw)) if last_error_raw else "无"
+
+    running_badge = "🟢 运行中" if running else "⚪ 已停止"
+    busy_badge = "🔥 扫描合成中" if busy else "💤 空闲"
+    enabled_badge = "已启用" if enabled else "未启用"
+
+    return (
+        "<div class='status-box'>"
+        f"<b>📊 实时运行状态看板</b><br>"
+        f"• 配置文件路径：<code>{props_path}</code><br>"
+        f"• 调度器状态：<b>{running_badge}</b> ｜ 当前负载：<b>{busy_badge}</b><br>"
+        f"• 定时开关：{enabled_badge} ｜ 扫描间隔：<code>{interval_sec}</code> 秒 ｜ 已配置监听目录：<b>{rules_count}</b> 个<br>"
+        f"• 当前输出目录：<code>{output_dir}</code><br>"
+        f"• 累计扫描轮数：<b>{total_runs}</b> ｜ 跳过重入次数：<b>{skipped_overlaps}</b> ｜ 失败文件记录：<b>{failed_count}</b> 条<br>"
+        f"• 最近运行时间：<code>{last_run_at}</code><br>"
+        f"• 最近错误：<code>{last_error}</code>"
+        "</div>"
+    )
+
+
 def build_demo(
     config_manager: Optional[ConfigManager] = None,
     voice_library: Optional[VoiceLibraryManager] = None,
     synthesis_service: Optional[SynthesisService] = None,
+    batch_service: Optional[BatchAutomationService] = None,
 ) -> gr.Blocks:
     cm = config_manager or ConfigManager()
     vm = voice_library or VoiceLibraryManager(cm)
     svc = synthesis_service or SynthesisService(cm, vm)
-    infer_lock = threading.Lock()
+    infer_lock = batch_service.infer_lock if batch_service is not None else threading.Lock()
+    batch_svc = batch_service or BatchAutomationService(cm, vm, svc, infer_lock=infer_lock)
+
+    init_batch_snapshot = batch_svc.get_snapshot()
+    init_sched_cfg = init_batch_snapshot["scheduler_config"]
+    if (
+        init_sched_cfg.get("enabled")
+        and init_batch_snapshot["watch_rules_rows"]
+        and str(init_sched_cfg.get("output_dir", "") or "").strip()
+        and not init_batch_snapshot["status"].get("running", False)
+    ):
+        batch_svc.start_scheduler()
+        init_batch_snapshot = batch_svc.get_snapshot()
+        init_sched_cfg = init_batch_snapshot["scheduler_config"]
 
     def _voice_dropdown_update(selected_id: Optional[str] = None):
         choices = vm.get_dropdown_choices()
@@ -164,6 +237,16 @@ def build_demo(
             value = None
         return gr.update(choices=choices, value=value)
 
+    def _batch_voice_dropdown_update(preferred_name: Optional[str] = None):
+        voice_names = [v.name for v in vm.list_voices()]
+        if preferred_name and preferred_name in voice_names:
+            value = preferred_name
+        elif voice_names:
+            value = voice_names[0]
+        else:
+            value = None
+        return gr.update(choices=voice_names, value=value)
+
     def _voice_preview_path(voice_id: Optional[str]) -> Optional[str]:
         if not voice_id:
             return None
@@ -174,18 +257,18 @@ def build_demo(
         resolved = cm.get_resolved_paths()
         return (
             f"<div class='status-box'>"
-            f"<b>当前生效目录（配置文件：<code>{cm.config_path}</code>）</b><br>"
-            f"• 输入文件保存目录：<code>{resolved['input_dir']}</code><br>"
-            f"• 中间过程音频目录：<code>{resolved['intermediate_dir']}</code><br>"
-            f"• 最终输出音频目录：<code>{resolved['output_dir']}</code><br>"
-            f"• 音色参考库目录：<code>{resolved['voice_library_dir']}</code>"
+            f"<b>当前生效目录（配置文件：<code>{html.escape(str(cm.config_path))}</code>）</b><br>"
+            f"• 输入文件保存目录：<code>{html.escape(str(resolved['input_dir']))}</code><br>"
+            f"• 中间过程音频目录：<code>{html.escape(str(resolved['intermediate_dir']))}</code><br>"
+            f"• 最终输出音频目录：<code>{html.escape(str(resolved['output_dir']))}</code><br>"
+            f"• 音色参考库目录：<code>{html.escape(str(resolved['voice_library_dir']))}</code>"
             f"</div>"
         )
 
     def on_select_voice(voice_id):
         return _voice_preview_path(voice_id)
 
-    def on_refresh_voices(current_id):
+    def on_refresh_voices(current_id, current_batch_voice=None):
         choices = vm.get_dropdown_choices()
         valid_ids = [cid for _, cid in choices]
         selected = current_id if current_id in valid_ids else (valid_ids[0] if valid_ids else None)
@@ -196,6 +279,7 @@ def build_demo(
             vm.get_table_rows(),
             gr.update(choices=choices, value=selected),
             preview,
+            _batch_voice_dropdown_update(current_batch_voice),
         )
 
     def on_upload_text_file(file_path):
@@ -240,15 +324,18 @@ def build_demo(
                 gr.update(),
                 gr.update(),
                 gr.update(),
+                gr.update(),
             )
 
         gr.Info(res.title)
         selected_id = res.profile.id if res.profile else None
+        selected_name = res.profile.name if res.profile else None
         dd_main = _voice_dropdown_update(selected_id)
         dd_manage = _voice_dropdown_update(selected_id)
+        dd_batch = _batch_voice_dropdown_update(selected_name)
         preview = _voice_preview_path(selected_id)
         rows = vm.get_table_rows()
-        return status_html, dd_main, preview, dd_manage, preview, rows, "", "", None
+        return status_html, dd_main, preview, dd_manage, preview, rows, "", "", None, dd_batch
 
     def on_delete_voice(voice_id):
         ok, msg = vm.delete_voice(voice_id)
@@ -268,6 +355,7 @@ def build_demo(
             gr.update(choices=choices, value=new_id),
             preview,
             rows,
+            _batch_voice_dropdown_update(),
         )
 
     def on_generate(voice_id, text_input, uploaded_file, task_label, speed_mode, progress=gr.Progress()):
@@ -317,6 +405,7 @@ def build_demo(
             preview,
             vm.get_table_rows(),
             svc.list_recent_outputs(),
+            _batch_voice_dropdown_update(),
         )
 
     def on_reset_paths():
@@ -328,10 +417,97 @@ def build_demo(
             raw["voice_library_dir"],
         )
 
+    def on_save_batch_config(enabled, interval_sec, output_dir):
+        ok, msg = batch_svc.save_scheduler_settings(bool(enabled), interval_sec, str(output_dir or ""))
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            _render_batch_status_html(snap),
+            _format_failed_records_rows(snap),
+        )
+
+    def on_start_batch_scheduler():
+        ok, msg = batch_svc.start_scheduler()
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            _render_batch_status_html(snap),
+            _format_failed_records_rows(snap),
+        )
+
+    def on_stop_batch_scheduler():
+        ok, msg = batch_svc.stop_scheduler()
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            _render_batch_status_html(snap),
+            _format_failed_records_rows(snap),
+        )
+
+    def on_trigger_batch_scan():
+        ok, msg = batch_svc.trigger_manual_scan(wait=False)
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            _render_batch_status_html(snap),
+            _format_failed_records_rows(snap),
+        )
+
+    def on_refresh_batch_status(current_batch_voice=None):
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_batch_status_html(snap),
+            snap["watch_rules_rows"],
+            _format_failed_records_rows(snap),
+            _batch_voice_dropdown_update(current_batch_voice),
+        )
+
+    def on_add_batch_rule(watch_dir, voice_name):
+        ok, msg = batch_svc.add_or_update_rule(str(watch_dir or ""), str(voice_name or ""))
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            snap["watch_rules_rows"],
+            _render_batch_status_html(snap),
+        )
+
+    def on_remove_batch_rule(watch_dir):
+        ok, msg = batch_svc.delete_rule(str(watch_dir or ""))
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            snap["watch_rules_rows"],
+            _render_batch_status_html(snap),
+        )
+
+    def on_select_batch_rule(evt: gr.SelectData):
+        if evt is None or evt.index is None:
+            return gr.update(), gr.update()
+        row_idx = evt.index[0] if isinstance(evt.index, (list, tuple)) else evt.index
+        snap = batch_svc.get_snapshot()
+        rows = snap.get("watch_rules_rows", [])
+        if not isinstance(row_idx, int) or row_idx < 0 or row_idx >= len(rows):
+            return gr.update(), gr.update()
+        selected_dir, selected_voice = rows[row_idx][0], rows[row_idx][1]
+        valid_names = snap.get("voice_names", [])
+        voice_update = gr.update(value=selected_voice) if selected_voice in valid_names else gr.update()
+        return selected_dir, voice_update
+
     initial_choices = vm.get_dropdown_choices()
     initial_voice_id = initial_choices[0][1] if initial_choices else None
     initial_preview = _voice_preview_path(initial_voice_id)
     initial_raw_paths = cm.get_raw_paths()
+    initial_batch_voice_names = init_batch_snapshot.get("voice_names", [])
+    initial_batch_voice = initial_batch_voice_names[0] if initial_batch_voice_names else None
+    initial_batch_output_dir = str(init_sched_cfg.get("output_dir", "") or cm.get_resolved_paths()["output_dir"])
+    initial_batch_props_html = (
+        "<div class='scope-box'>"
+        f"<b>📄 批量自动化配置文件（application.properties）</b><br>"
+        f"当前路径：<code>{html.escape(str(init_batch_snapshot.get('properties_path', '')))}</code><br>"
+        "• 严格串行单文件处理，共享全局推理锁防止显存并发冲突；<br>"
+        "• 仅扫描下方已配置目录的顶层 <code>.txt</code> 文件，成功后自动移入 <code>done/</code> 子目录，空文件或异常跳过并记录失败。"
+        "</div>"
+    )
 
     with gr.Blocks(title="IndexTTS 智能配音工作台", css=CUSTOM_CSS, theme=gr.themes.Soft()) as demo:
         gr.HTML(
@@ -497,14 +673,85 @@ def build_demo(
                 cfg_status_md = gr.Markdown("")
                 cfg_summary_html = gr.HTML(value=_format_paths_summary())
 
+            # ==================== Tab 4: 自动批量转语音 ====================
+            with gr.Tab("🤖 自动批量转语音"):
+                gr.HTML(value=initial_batch_props_html)
+                with gr.Row():
+                    with gr.Column(scale=5):
+                        gr.Markdown("### ⏱️ 定时任务配置与控制")
+                        batch_enabled_cb = gr.Checkbox(
+                            label="启用定时自动扫描（保存并启动后按间隔自动扫描已配置目录）",
+                            value=bool(init_sched_cfg.get("enabled", False)),
+                        )
+                        batch_interval_num = gr.Number(
+                            label="扫描间隔（秒）",
+                            value=float(init_sched_cfg.get("interval_sec", 10.0)),
+                            precision=1,
+                        )
+                        batch_output_dir_tb = gr.Textbox(
+                            label="输出音频目录（批量合成 WAV 统一保存位置）",
+                            value=initial_batch_output_dir,
+                            placeholder="例如：D:\\tts_data\\batch_outputs",
+                        )
+                        with gr.Row():
+                            batch_save_cfg_btn = gr.Button("💾 保存定时配置", variant="primary")
+                            batch_start_btn = gr.Button("▶️ 启动定时任务", variant="secondary")
+                            batch_stop_btn = gr.Button("⏹️ 停止定时任务", variant="stop")
+                        with gr.Row():
+                            batch_scan_once_btn = gr.Button("⚡ 立即扫描一次", variant="secondary")
+                            batch_refresh_btn = gr.Button("🔄 刷新状态", variant="secondary")
+
+                        batch_action_status_html = gr.HTML("")
+                        batch_status_html = gr.HTML(value=_render_batch_status_html(init_batch_snapshot))
+
+                        gr.Markdown("#### ⚠️ 失败文件记录（修改文件或修复错误前不重复死循环重试）")
+                        batch_failed_table = gr.Dataframe(
+                            headers=["失败文件路径", "音色", "错误类型", "错误信息", "失败时间"],
+                            value=_format_failed_records_rows(init_batch_snapshot),
+                            interactive=False,
+                            wrap=True,
+                        )
+
+                    with gr.Column(scale=5):
+                        gr.Markdown("### 📁 监听目录 ↔ 音色映射配置（仅配置的目录才会扫描转换）")
+                        batch_watch_dir_input = gr.Textbox(
+                            label="监听目录路径",
+                            placeholder="例如：D:\\tts_tasks\\chapter_01（必须是已存在的目录）",
+                        )
+                        batch_voice_dropdown = gr.Dropdown(
+                            label="绑定音色（来自音色参考库，实时同步新增/删除）",
+                            choices=initial_batch_voice_names,
+                            value=initial_batch_voice,
+                            interactive=True,
+                        )
+                        with gr.Row():
+                            batch_add_rule_btn = gr.Button("➕ 添加/更新目录映射", variant="primary")
+                            batch_remove_rule_btn = gr.Button("🗑️ 移除目录映射", variant="stop")
+
+                        batch_rule_status_html = gr.HTML("")
+                        gr.Markdown("#### 📋 已配置目录映射列表（点击行可快速填入上方编辑或移除）")
+                        batch_rules_table = gr.Dataframe(
+                            headers=["监听目录路径", "绑定音色"],
+                            value=init_batch_snapshot.get("watch_rules_rows", []),
+                            interactive=False,
+                            wrap=True,
+                        )
+
         # ==================== Event Wiring ====================
         voice_dropdown.change(on_select_voice, inputs=[voice_dropdown], outputs=[voice_preview])
         manage_voice_dropdown.change(on_select_voice, inputs=[manage_voice_dropdown], outputs=[manage_voice_preview])
 
         refresh_voices_btn.click(
             on_refresh_voices,
-            inputs=[voice_dropdown],
-            outputs=[voice_dropdown, voice_preview, voice_table, manage_voice_dropdown, manage_voice_preview],
+            inputs=[voice_dropdown, batch_voice_dropdown],
+            outputs=[
+                voice_dropdown,
+                voice_preview,
+                voice_table,
+                manage_voice_dropdown,
+                manage_voice_preview,
+                batch_voice_dropdown,
+            ],
         )
 
         text_file_upload.change(
@@ -554,6 +801,7 @@ def build_demo(
                 quick_name,
                 quick_desc,
                 quick_media,
+                batch_voice_dropdown,
             ],
         )
 
@@ -570,6 +818,7 @@ def build_demo(
                 lib_voice_name,
                 lib_voice_desc,
                 lib_media_file,
+                batch_voice_dropdown,
             ],
         )
 
@@ -583,6 +832,7 @@ def build_demo(
                 manage_voice_dropdown,
                 manage_voice_preview,
                 voice_table,
+                batch_voice_dropdown,
             ],
         )
 
@@ -608,6 +858,7 @@ def build_demo(
                 manage_voice_preview,
                 voice_table,
                 recent_outputs_table,
+                batch_voice_dropdown,
             ],
         ).then(
             lambda: _format_paths_summary(),
@@ -631,6 +882,7 @@ def build_demo(
                 manage_voice_preview,
                 voice_table,
                 recent_outputs_table,
+                batch_voice_dropdown,
             ],
         ).then(
             lambda: _format_paths_summary(),
@@ -638,6 +890,56 @@ def build_demo(
             outputs=[paths_banner],
         )
 
+        # ==================== Tab 4 Event Wiring ====================
+        batch_save_cfg_btn.click(
+            on_save_batch_config,
+            inputs=[batch_enabled_cb, batch_interval_num, batch_output_dir_tb],
+            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+        )
+
+        batch_start_btn.click(
+            on_start_batch_scheduler,
+            inputs=[],
+            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+        )
+
+        batch_stop_btn.click(
+            on_stop_batch_scheduler,
+            inputs=[],
+            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+        )
+
+        batch_scan_once_btn.click(
+            on_trigger_batch_scan,
+            inputs=[],
+            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+        )
+
+        batch_refresh_btn.click(
+            on_refresh_batch_status,
+            inputs=[batch_voice_dropdown],
+            outputs=[batch_status_html, batch_rules_table, batch_failed_table, batch_voice_dropdown],
+        )
+
+        batch_add_rule_btn.click(
+            on_add_batch_rule,
+            inputs=[batch_watch_dir_input, batch_voice_dropdown],
+            outputs=[batch_rule_status_html, batch_rules_table, batch_status_html],
+        )
+
+        batch_remove_rule_btn.click(
+            on_remove_batch_rule,
+            inputs=[batch_watch_dir_input],
+            outputs=[batch_rule_status_html, batch_rules_table, batch_status_html],
+        )
+
+        batch_rules_table.select(
+            on_select_batch_rule,
+            inputs=[],
+            outputs=[batch_watch_dir_input, batch_voice_dropdown],
+        )
+
+    demo.batch_service = batch_svc
     return demo
 
 
@@ -649,8 +951,13 @@ if __name__ == "__main__":
         if os.path.exists(drive):
             allowed_paths.append(drive)
     demo.queue(20)
-    demo.launch(
-        server_name=webui_host,
-        server_port=port,
-        allowed_paths=allowed_paths,
-    )
+    try:
+        demo.launch(
+            server_name=webui_host,
+            server_port=port,
+            allowed_paths=allowed_paths,
+        )
+    finally:
+        batch_svc = getattr(demo, "batch_service", None)
+        if batch_svc is not None:
+            batch_svc.stop_scheduler()
