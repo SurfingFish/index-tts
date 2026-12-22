@@ -1,0 +1,55 @@
+{
+  "schema_version": "2.1-mvp",
+  "project_rules": {
+    "integration_branch": "exp/batch-tts-harness",
+    "python_bin": "01_runtime/python.exe",
+    "existing_offline_test_cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      "scripts/test_offline.ps1"
+    ],
+    "protected_paths": [
+      "features.spec.json",
+      "scripts/gate_check.py",
+      "01_runtime/tests/acceptance/**"
+    ]
+  },
+  "features": [
+    {
+      "id": "F01",
+      "category": "functional",
+      "priority": 1,
+      "depends_on": [],
+      "behavior": "基于 application.properties 持久化管理目录-音色映射与定时配置：仅配置的目录才被扫描，校验音色必须在音色库中存在、扫描间隔>0、输出目录合法；重启重新加载保持一致。",
+      "contract_module": "01_runtime/indextts/app_services/batch_properties.py",
+      "verify_target": "tests.acceptance.test_f01_properties_config",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F02",
+      "category": "functional",
+      "priority": 2,
+      "depends_on": ["F01"],
+      "behavior": "严格串行单文件 .txt 扫描队列：仅扫描已配置目录，按文件名升序一次只处理 1 个文件输出到 output 目录；成功后自动移入 done/ 子目录；空文件或异常跳过并记 failed，二次扫描不死循环重试。",
+      "contract_module": "01_runtime/indextts/app_services/batch_scanner.py",
+      "verify_target": "tests.acceptance.test_f02_serial_scanner",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F03",
+      "category": "functional",
+      "priority": 3,
+      "depends_on": ["F01", "F02"],
+      "behavior": "后台定时调度器与防重入锁：按配置间隔触发扫描；上一批未转完时新触发直接跳过不并发重入（防显存 OOM）；支持安全启停与状态查询，停止后无僵尸线程。",
+      "contract_module": "01_runtime/indextts/app_services/batch_scheduler.py",
+      "verify_target": "tests.acceptance.test_f03_scheduler",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    }
+  ]
+}
