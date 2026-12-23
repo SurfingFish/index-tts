@@ -188,6 +188,9 @@ class BatchAutomationService:
             "status": self.scheduler.get_status(),
             "voice_names": voice_names,
             "failed_records": failed_records,
+            "current_file": self.scanner.get_current_file(),
+            "recent_records": self.scanner.get_recent_records(),
+            "stats": self.scanner.get_stats(),
         }
 
     def save_scheduler_settings(
@@ -281,11 +284,12 @@ class BatchAutomationService:
         try:
             summary = self.scanner.scan_once(blocking=False)
             processed_cnt = len(summary.get("processed", []))
+            filtered_cnt = len(summary.get("filtered", []))
             failed_cnt = len(summary.get("failed", []))
             skipped_cnt = len(summary.get("skipped", []))
             return (
                 True,
-                f"手动扫描完成：成功 {processed_cnt} 个，失败 {failed_cnt} 个，跳过 {skipped_cnt} 个",
+                f"手动扫描完成：成功 {processed_cnt} 个，过滤 {filtered_cnt} 个，失败 {failed_cnt} 个，跳过 {skipped_cnt} 个",
             )
         except Exception as exc:
             error_msg = f"{type(exc).__name__}: {exc}"
