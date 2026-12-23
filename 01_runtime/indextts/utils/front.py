@@ -2,6 +2,8 @@
 import traceback
 import re
 
+from indextts.utils.chinese_text_cleaner import preprocess_chinese_speech_text
+
 class TextNormalizer:
     def __init__(self):
         # self.normalizer = Normalizer(cache_dir="textprocessing/tn")
@@ -18,29 +20,32 @@ class TextNormalizer:
             "\n": ".",
             "·": ",",
             "、": ",",
-            "...": "…",
-            "……": "…",
+            "...": ",",
+            "……": ",",
+            "…": ",",
             "$": ".",
-            "“": "'",
-            "”": "'",
-            '"': "'",
-            "‘": "'",
-            "’": "'",
-            "（": "'",
-            "）": "'",
-            "(": "'",
-            ")": "'",
-            "《": "'",
-            "》": "'",
-            "【": "'",
-            "】": "'",
-            "[": "'",
-            "]": "'",
-            "—": "-",
-            "～": "-",
-            "~": "-",
-            "「": "'",
-            "」": "'",
+            "“": "",
+            "”": "",
+            '"': "",
+            "‘": "",
+            "’": "",
+            "（": ",",
+            "）": ",",
+            "(": ",",
+            ")": ",",
+            "《": "",
+            "》": "",
+            "【": "",
+            "】": "",
+            "[": "",
+            "]": "",
+            "—": ",",
+            "～": ",",
+            "~": ",",
+            "「": "",
+            "」": "",
+            "『": "",
+            "』": "",
             ":": ",",
         }
 
@@ -73,9 +78,24 @@ class TextNormalizer:
             self.zh_normalizer = NormalizerZh(remove_interjections=False, remove_erhua=False,overwrite_cache=False)
             self.en_normalizer = NormalizerEn(overwrite_cache=False)
 
+    def _post_clean(self, text: str) -> str:
+        if not text:
+            return ""
+        s = text.replace("—", ",")
+        # Strip any stray single quote not inside an English contraction
+        s = re.sub(r"(?<![a-zA-Z])'|'(?![a-zA-Z])", "", s)
+        s = re.sub(r",{2,}", ",", s)
+        s = re.sub(r",+([.!?;])", r"\1", s)
+        s = re.sub(r"([.!?;]),+", r"\1", s)
+        s = re.sub(r"^,+", "", s)
+        return s.strip()
+
     def infer(self, text):
+        cleaned_text = preprocess_chinese_speech_text(text)
         pattern = re.compile("|".join(re.escape(p) for p in self.char_rep_map.keys()))
-        replaced_text = pattern.sub(lambda x: self.char_rep_map[x.group()], text)
+        replaced_text = pattern.sub(lambda x: self.char_rep_map[x.group()], cleaned_text)
+        if not replaced_text.strip():
+            return ""
         if not self.zh_normalizer or not self.en_normalizer:
             print("Error, text normalizer is not initialized !!!")
             return ""
@@ -86,6 +106,7 @@ class TextNormalizer:
             result = ""
             print(traceback.format_exc())
         result = self.restore_pinyin_tone_numbers(replaced_text, result)
+        result = self._post_clean(result)
         return result
 
     def pinyin_match(self, pinyin):

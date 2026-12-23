@@ -1,6 +1,9 @@
+import audioop
 import json
+import math
 import re
 import shutil
+import struct
 import time
 import wave
 import xml.etree.ElementTree as ET
@@ -97,10 +100,10 @@ def min_expected_duration_sec(text: str) -> float:
     """Minimum physically plausible speech duration for a sentence to detect premature GPT truncation."""
     units = count_spoken_units(text)
     if units <= 2:
-        return 0.35
+        return 0.30
     if units <= 6:
-        return max(0.7, units * 0.16)
-    return max(1.2, units * 0.195)
+        return max(0.55, units * 0.135)
+    return max(0.95, units * 0.145)
 
 
 def get_wav_duration_sec(wav_path: Path) -> float:
@@ -130,8 +133,287 @@ def split_clauses_for_fallback(sentence: str) -> List[str]:
     return merged if len(merged) > 1 else [sentence]
 
 
-def parse_sentences(text: str) -> List[str]:
-    """Clean and split input text into speakable sentences."""
+_STRONG_SENTENCE_ENDINGS = set("。！？；!?;")
+_WEAK_CLAUSE_DELIMITERS = set("，,；;：:、")
+_OPENING_WRAPPERS = set("“‘（《【「『\"'([")
+_CLOSING_WRAPPERS = set("”’）》】」』\"')]")
+
+
+def _join_clauses(clauses: List[str]) -> str:
+    if not clauses:
+        return ""
+    out = clauses[0]
+    for nxt in clauses[1:]:
+        if not nxt:
+            continue
+        if out and out[-1] in ",;:" and nxt[0].isascii() and nxt[0].isalnum():
+            out = out + " " + nxt
+        else:
+            out = out + nxt
+    return out
+
+
+def _split_clauses_preserving_wrappers(sentence: str) -> List[str]:
+    """Split a long sentence on weak clause boundaries without breaking numbers or detaching closing quotes."""
+    n = len(sentence)
+    parts: List[str] = []
+    start = 0
+    i = 0
+
+    while i < n:
+        ch = sentence[i]
+        if ch in _WEAK_CLAUSE_DELIMITERS:
+            prev_ch = sentence[i - 1] if i > 0 else ""
+            next_ch = sentence[i + 1] if i + 1 < n else ""
+            # Protect numeric separators like 1,000 or 12:30
+            if ch in (",", ":") and prev_ch.isdigit() and next_ch.isdigit():
+                i += 1
+                continue
+            j = i + 1
+            while j < n and sentence[j] in _WEAK_CLAUSE_DELIMITERS:
+                j += 1
+            while j < n and sentence[j] in _CLOSING_WRAPPERS:
+                j += 1
+            seg = sentence[start:j].strip()
+            if seg:
+                parts.append(seg)
+            while j < n and sentence[j].isspace():
+                j += 1
+            start = j
+            i = j
+        else:
+            i += 1
+
+    tail = sentence[start:].strip()
+    if tail:
+        parts.append(tail)
+
+    # Merge any zero-spoken-unit fragments into an adjacent clause
+    cleaned: List[str] = []
+    for p in parts:
+        if count_spoken_units(p) == 0:
+            if cleaned:
+                cleaned[-1] = cleaned[-1] + p
+            else:
+                cleaned.append(p)
+        elif cleaned and count_spoken_units(cleaned[-1]) == 0:
+            cleaned[-1] = cleaned[-1] + p
+        else:
+            cleaned.append(p)
+    return cleaned if cleaned else [sentence]
+
+
+def _soft_split_long_clause(clause: str, max_spoken_units: int) -> List[str]:
+    """Soft-split a punctuation-free oversized clause into balanced chunks without breaking numbers/words/quotes."""
+    total = count_spoken_units(clause)
+    if total <= max_spoken_units:
+        return [clause]
+
+    raw_tokens = re.findall(r"\d+(?:[.,:]\d+)*|[A-Za-z]+|\s+|.", clause)
+    atoms: List[str] = []
+    pending_prefix = ""
+    for tok in raw_tokens:
+        if tok in _OPENING_WRAPPERS:
+            pending_prefix += tok
+        elif tok in _CLOSING_WRAPPERS or (len(tok) == 1 and tok in _WEAK_CLAUSE_DELIMITERS | _STRONG_SENTENCE_ENDINGS):
+            if atoms:
+                atoms[-1] += pending_prefix + tok
+                pending_prefix = ""
+            else:
+                pending_prefix += tok
+        else:
+            atoms.append(pending_prefix + tok)
+            pending_prefix = ""
+    if pending_prefix:
+        if atoms:
+            atoms[-1] += pending_prefix
+        else:
+            atoms.append(pending_prefix)
+
+    atom_units = [count_spoken_units(a) for a in atoms]
+    num_parts = max(2, math.ceil(total / max_spoken_units))
+    target = total / float(num_parts)
+
+    parts: List[str] = []
+    cur_atoms: List[str] = []
+    cur_u = 0
+    rem_u = total
+
+    for atom, au in zip(atoms, atom_units):
+        if cur_atoms and cur_u + au > max_spoken_units:
+            seg = "".join(cur_atoms).strip()
+            if seg:
+                parts.append(seg)
+            cur_atoms = [atom]
+            cur_u = au
+            rem_u -= au
+            continue
+
+        if (
+            cur_atoms
+            and cur_u >= target
+            and rem_u >= 5
+            and abs((cur_u + au) - target) > abs(cur_u - target)
+        ):
+            seg = "".join(cur_atoms).strip()
+            if seg:
+                parts.append(seg)
+            cur_atoms = [atom]
+            cur_u = au
+            rem_u -= au
+            continue
+
+        cur_atoms.append(atom)
+        cur_u += au
+        rem_u -= au
+
+    if cur_atoms:
+        seg = "".join(cur_atoms).strip()
+        if seg:
+            parts.append(seg)
+
+    # Avoid leaving an orphan <=4-unit tail if it can merge safely
+    if len(parts) >= 2 and count_spoken_units(parts[-1]) <= 4:
+        if count_spoken_units(parts[-2]) + count_spoken_units(parts[-1]) <= max_spoken_units:
+            parts[-2] = parts[-2] + parts[-1]
+            parts.pop()
+    return [p for p in parts if p and count_spoken_units(p) > 0] or [clause]
+
+
+def _split_long_sentence(
+    sentence: str,
+    max_spoken_units: int = 38,
+    min_chunk_units: int = 15,
+) -> List[str]:
+    """Split an overly long sentence into balanced prosody-friendly chunks (~15..max_spoken_units)."""
+    total = count_spoken_units(sentence)
+    if total <= max_spoken_units:
+        return [sentence]
+
+    raw_clauses = _split_clauses_preserving_wrappers(sentence)
+    clauses: List[str] = []
+    for c in raw_clauses:
+        if count_spoken_units(c) > max_spoken_units:
+            clauses.extend(_soft_split_long_clause(c, max_spoken_units))
+        else:
+            clauses.append(c)
+
+    if len(clauses) <= 1:
+        return clauses
+
+    u = [count_spoken_units(c) for c in clauses]
+    m = len(clauses)
+    prefix = [0] * (m + 1)
+    for idx, val in enumerate(u):
+        prefix[idx + 1] = prefix[idx] + val
+
+    min_chunks = max(2, math.ceil(prefix[m] / float(max_spoken_units)))
+    ideal = min(float(max_spoken_units), max(float(min_chunk_units), prefix[m] / float(min_chunks)))
+    slack = 4 if max_spoken_units >= 30 else 0
+
+    dp = [float("inf")] * (m + 1)
+    prev = [-1] * (m + 1)
+    dp[0] = 0.0
+
+    for j in range(1, m + 1):
+        for i in range(j - 1, -1, -1):
+            seg_u = prefix[j] - prefix[i]
+            if seg_u > max_spoken_units + slack:
+                break
+            cost = (seg_u - ideal) ** 2 + 15.0
+            if seg_u > max_spoken_units:
+                cost += 2000.0 + (seg_u - max_spoken_units) * 200.0
+            if seg_u <= 4:
+                cost += 10000.0 + (5 - seg_u) * 1000.0
+            elif seg_u < min_chunk_units:
+                cost += ((min_chunk_units - seg_u) ** 2) * 8.0
+
+            seg_text = _join_clauses(clauses[i:j])
+            if (
+                seg_text.count("“") == seg_text.count("”")
+                and seg_text.count("（") == seg_text.count("）")
+            ):
+                cost -= 6.0
+            if clauses[j - 1] and clauses[j - 1][-1] in "：；:;":
+                cost -= 6.0
+
+            cand = dp[i] + cost
+            if cand < dp[j]:
+                dp[j] = cand
+                prev[j] = i
+
+    if prev[m] == -1:
+        return clauses
+
+    chunks: List[str] = []
+    cur = m
+    while cur > 0:
+        p_idx = prev[cur]
+        seg = _join_clauses(clauses[p_idx:cur]).strip()
+        if seg:
+            chunks.append(seg)
+        cur = p_idx
+    chunks.reverse()
+    return chunks if chunks else [sentence]
+
+
+def _split_line_sentences(line: str) -> List[str]:
+    """Split a single cleaned line into sentences while protecting decimals and keeping closing quotes attached."""
+    n = len(line)
+    parts: List[str] = []
+    start = 0
+    i = 0
+
+    while i < n:
+        ch = line[i]
+        is_boundary = False
+        j = i + 1
+
+        if ch in _STRONG_SENTENCE_ENDINGS:
+            if ch == "!" and i + 1 < n and line[i + 1] == "=":
+                i += 1
+                continue
+            # Consume consecutive strong sentence-ending punctuation (e.g. ？！, ！！)
+            while j < n and line[j] in _STRONG_SENTENCE_ENDINGS:
+                j += 1
+            # Keep closing quotes/brackets attached to the ending sentence
+            while j < n and line[j] in _CLOSING_WRAPPERS:
+                j += 1
+            is_boundary = True
+        elif ch == ".":
+            prev_ch = line[i - 1] if i > 0 else ""
+            next_ch = line[i + 1] if i + 1 < n else ""
+            # Never split inside decimals (1.5, 3.14), numbered prefixes (1. ), or ellipses (...)
+            if (
+                prev_ch != "."
+                and next_ch != "."
+                and not prev_ch.isdigit()
+                and not next_ch.isdigit()
+            ):
+                while j < n and line[j] in _CLOSING_WRAPPERS:
+                    j += 1
+                if j == n or line[j].isspace():
+                    is_boundary = True
+
+        if is_boundary:
+            seg = line[start:j].strip()
+            if seg:
+                parts.append(seg)
+            while j < n and line[j].isspace():
+                j += 1
+            start = j
+            i = j
+        else:
+            i += 1
+
+    tail = line[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def parse_sentences(text: str, max_spoken_units: int = 38) -> List[str]:
+    """Clean and split input text into prosody-friendly speakable sentences."""
     if not text or not text.strip():
         return []
     sentences: List[str] = []
@@ -139,16 +421,56 @@ def parse_sentences(text: str) -> List[str]:
         line = clean_cjk_spacing(line)
         if not line:
             continue
-        parts = re.split(r"(?<=[。！？；!?.;])\s*", line)
-        for p in parts:
+        for p in _split_line_sentences(line):
             p = clean_cjk_spacing(p)
-            if p:
+            if not p or count_spoken_units(p) == 0:
+                continue
+            if max_spoken_units and count_spoken_units(p) > max_spoken_units:
+                for chunk in _split_long_sentence(p, max_spoken_units=max_spoken_units):
+                    chunk = clean_cjk_spacing(chunk)
+                    if chunk and count_spoken_units(chunk) > 0:
+                        sentences.append(chunk)
+            else:
                 sentences.append(p)
     return sentences
 
 
-def concat_wav_files(wav_paths: List[Path], output_path: Path, pause_ms: int = 120) -> Path:
-    """Concatenate mono/stereo PCM WAV files of identical sample format with a short pause."""
+def _apply_linear_fade_pcm16(raw: bytes, nchannels: int, framerate: int, fade_ms: int) -> bytes:
+    """Apply short linear fade-in and fade-out to 16-bit signed PCM frames to avoid boundary clicks."""
+    if fade_ms <= 0 or not raw:
+        return raw
+    frame_bytes = nchannels * 2
+    n_frames = len(raw) // frame_bytes
+    fade_frames = min(int(framerate * (fade_ms / 1000.0)), n_frames // 2)
+    if fade_frames <= 0:
+        return raw
+
+    buf = bytearray(raw)
+    for i in range(fade_frames):
+        factor = i / float(fade_frames)
+        # Fade-in at start
+        start_base = i * frame_bytes
+        # Fade-out at end
+        end_base = (n_frames - 1 - i) * frame_bytes
+        for ch in range(nchannels):
+            s_off = start_base + ch * 2
+            s_val = struct.unpack_from("<h", buf, s_off)[0]
+            struct.pack_into("<h", buf, s_off, max(-32767, min(32767, int(round(s_val * factor)))))
+
+            e_off = end_base + ch * 2
+            e_val = struct.unpack_from("<h", buf, e_off)[0]
+            struct.pack_into("<h", buf, e_off, max(-32767, min(32767, int(round(e_val * factor)))))
+    return bytes(buf)
+
+
+def concat_wav_files(
+    wav_paths: List[Path],
+    output_path: Path,
+    pause_ms: int = 120,
+    normalize_loudness: bool = True,
+    fade_ms: int = 8,
+) -> Path:
+    """Concatenate mono/stereo PCM WAV files with gentle RMS loudness alignment and short edge fades."""
     if not wav_paths:
         raise ValueError("没有可拼接的中间音频文件")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -156,17 +478,51 @@ def concat_wav_files(wav_paths: List[Path], output_path: Path, pause_ms: int = 1
         params = first.getparams()
         nchannels, sampwidth, framerate = params.nchannels, params.sampwidth, params.framerate
 
-    silence_frames = int(framerate * (pause_ms / 1000.0)) * nchannels * sampwidth
+    segments: List[bytes] = []
+    for wp in wav_paths:
+        with wave.open(str(wp), "rb") as in_wf:
+            segments.append(in_wf.readframes(in_wf.getnframes()))
+
+    if normalize_loudness and sampwidth == 2 and len(segments) >= 2:
+        seg_rms = [audioop.rms(seg, sampwidth) if seg else 0 for seg in segments]
+        non_silent = sorted(r for r in seg_rms if r >= 50)
+        if len(non_silent) >= 2:
+            mid = len(non_silent) // 2
+            if len(non_silent) % 2 == 1:
+                target_rms = float(non_silent[mid])
+            else:
+                # Geometric median (exact midpoint in dB loudness space)
+                target_rms = math.sqrt(float(non_silent[mid - 1]) * float(non_silent[mid]))
+
+            normalized: List[bytes] = []
+            for seg, rms in zip(segments, seg_rms):
+                if not seg or rms < 50:
+                    normalized.append(seg)
+                    continue
+                gain = target_rms / float(rms)
+                gain = max(0.45, min(2.2, gain))
+                peak = audioop.max(seg, sampwidth)
+                if peak > 0 and peak * gain > 30000.0:
+                    gain = min(gain, 30000.0 / float(peak))
+                if abs(gain - 1.0) > 1e-3:
+                    seg = audioop.mul(seg, sampwidth, gain)
+                normalized.append(seg)
+            segments = normalized
+
+    if fade_ms > 0 and sampwidth == 2:
+        segments = [_apply_linear_fade_pcm16(seg, nchannels, framerate, fade_ms) for seg in segments]
+
+    silence_frames = int(framerate * (pause_ms / 1000.0)) * nchannels * sampwidth if pause_ms > 0 else 0
     silence_bytes = b"\x00" * silence_frames
 
     with wave.open(str(output_path), "wb") as out_wf:
         out_wf.setnchannels(nchannels)
         out_wf.setsampwidth(sampwidth)
         out_wf.setframerate(framerate)
-        for idx, wp in enumerate(wav_paths):
-            with wave.open(str(wp), "rb") as in_wf:
-                out_wf.writeframes(in_wf.readframes(in_wf.getnframes()))
-            if idx < len(wav_paths) - 1 and silence_bytes:
+        for idx, seg in enumerate(segments):
+            if seg:
+                out_wf.writeframes(seg)
+            if idx < len(segments) - 1 and silence_bytes:
                 out_wf.writeframes(silence_bytes)
     return output_path
 
@@ -203,6 +559,7 @@ class SynthesisService:
         task_label: str = "",
         fast_mode: bool = True,
         progress_cb: Optional[Callable[[float, str], None]] = None,
+        ref_audio_override: Optional[str | Path] = None,
     ) -> SynthesisResult:
         if not voice_id:
             raise ValueError("请先在音色列表中选择一个已保存的参考音色")
@@ -211,6 +568,11 @@ class SynthesisService:
         ref_audio_path = self.voice_library.get_voice_audio_path(voice_id)
         if not voice or not ref_audio_path:
             raise ValueError("所选音色不存在或音频文件已丢失，请刷新音色列表")
+        if ref_audio_override is not None:
+            override_p = Path(ref_audio_override).expanduser().resolve()
+            if not override_p.exists() or not override_p.is_file():
+                raise ValueError(f"指定的参考音频覆盖文件不存在：{override_p}")
+            ref_audio_path = override_p
 
         effective_text = (text or "").strip()
         if not effective_text and uploaded_text_file:

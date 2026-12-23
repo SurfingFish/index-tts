@@ -648,42 +648,44 @@ class UnifiedVoice(nn.Module):
         typical_mass=0.9,
         **hf_generate_kwargs,
     ):
-        """Batched speech code generation for multiple sentences sharing the same speaker conditioning."""
+        """Batched speech code generation with true Left-Padding for consistent timbre & prosody."""
         batch_size = len(text_inputs_list)
         device = text_inputs_list[0].device
 
-        # Compute speaker conditioning once and expand across the batch
+        # Compute speaker conditioning once
         conds = self.get_conditioning(speech_conditioning_latent, cond_mel_lengths)
-        conds_batch = conds.expand(batch_size, -1, -1).contiguous()
-        cond_len = conds_batch.shape[1]
+        cond_len = conds.shape[1]
 
         # Align each sentence with [start_text_token, ...tokens..., stop_text_token]
-        aligned_list = []
+        # and compute per-sentence text + positional embeddings independently
+        t_embs = []
         lengths = []
         for t in text_inputs_list:
             t_pad = F.pad(t, (0, 1), value=self.stop_text_token)
             t_aligned, _ = self.build_aligned_inputs_and_targets(t_pad, self.start_text_token, self.stop_text_token)
-            aligned_list.append(t_aligned.squeeze(0))
-            lengths.append(t_aligned.shape[1])
+            seq_1d = t_aligned.squeeze(0)
+            seq_in = seq_1d.unsqueeze(0)
+            t_emb = self.text_embedding(seq_in) + self.text_pos_embedding(seq_in)
+            t_embs.append(t_emb[0])
+            lengths.append(seq_1d.shape[0])
 
         max_text_len = max(lengths)
-        padded_text = torch.full(
-            (batch_size, max_text_len),
-            fill_value=self.stop_text_token,
-            dtype=aligned_list[0].dtype,
+        emb_dtype = torch.promote_types(conds.dtype, t_embs[0].dtype)
+        emb = torch.zeros(
+            (batch_size, cond_len + max_text_len, conds.shape[-1]),
+            dtype=emb_dtype,
             device=device,
         )
         attn_mask = torch.zeros((batch_size, cond_len + max_text_len + 1), dtype=torch.long, device=device)
-        attn_mask[:, :cond_len] = 1
-        attn_mask[:, -1] = 1  # start_mel_token
+        conds_single = conds[0].to(dtype=emb_dtype)
 
-        for i, seq in enumerate(aligned_list):
-            seq_len = seq.shape[0]
-            padded_text[i, :seq_len] = seq
-            attn_mask[i, cond_len : cond_len + seq_len] = 1
+        # True Left-Padding: right-align [conds, t_emb] right before start_mel_token with zero gaps
+        for i, (t_emb, seq_len) in enumerate(zip(t_embs, lengths)):
+            left_pad = max_text_len - seq_len
+            emb[i, left_pad : left_pad + cond_len] = conds_single
+            emb[i, left_pad + cond_len :] = t_emb.to(dtype=emb_dtype)
+            attn_mask[i, left_pad:] = 1
 
-        text_emb = self.text_embedding(padded_text) + self.text_pos_embedding(padded_text)
-        emb = torch.cat([conds_batch, text_emb], dim=1)
         self.inference_model.store_mel_emb(emb)
 
         inputs = torch.full((batch_size, emb.shape[1] + 1), fill_value=1, dtype=torch.long, device=device)

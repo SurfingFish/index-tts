@@ -244,19 +244,29 @@ class IndexTTS:
         print(f">> inference done ({elapsed_time:.2f}s, beams={num_beams}) -> {output_path}")
         return output_path
 
-    def infer_fast(self, audio_prompt, text, output_path):
-        """Fast single-beam nucleus sampling path with cached conditioning."""
+    def infer_fast(
+        self,
+        audio_prompt,
+        text,
+        output_path,
+        temperature=0.72,
+        top_p=0.78,
+        top_k=25,
+        repetition_penalty=10.0,
+        max_mel_tokens=600,
+    ):
+        """Fast single-beam nucleus sampling path with cached conditioning and stabilized sampling."""
         return self.infer(
             audio_prompt,
             text,
             output_path,
-            temperature=0.85,
+            temperature=temperature,
             num_beams=1,
             length_penalty=0.0,
-            top_p=0.8,
-            top_k=30,
-            repetition_penalty=10.0,
-            max_mel_tokens=600,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            max_mel_tokens=max_mel_tokens,
         )
 
     def infer_batch(
@@ -265,14 +275,15 @@ class IndexTTS:
         texts,
         output_paths,
         batch_size=5,
-        temperature=0.85,
+        max_len_diff=14,
+        temperature=0.72,
         num_beams=1,
-        top_p=0.8,
-        top_k=30,
+        top_p=0.78,
+        top_k=25,
         repetition_penalty=10.0,
         max_mel_tokens=600,
     ):
-        """True multi-sentence GPU batched inference: runs up to batch_size sentences in parallel on GPU."""
+        """True multi-sentence GPU batched inference with tight length bucketing and stabilized sampling."""
         assert len(texts) == len(output_paths)
         if not texts:
             return []
@@ -304,8 +315,25 @@ class IndexTTS:
             toks = torch.IntTensor(self.tokenizer.encode(cleand)).unsqueeze(0).to(self.device)
             items.append((orig_idx, toks, out_path))
 
-        # Sort by token length so sentences inside each GPU batch have similar lengths (minimizes padding waste)
+        # Sort by token length and group into tight length buckets (max_tok_len - min_tok_len <= max_len_diff)
         items.sort(key=lambda x: x[1].shape[-1])
+        effective_batch_size = max(1, int(batch_size))
+        batches = []
+        cur_batch = []
+        cur_min_len = None
+        for item in items:
+            tok_len = item[1].shape[-1]
+            if not cur_batch:
+                cur_batch = [item]
+                cur_min_len = tok_len
+            elif len(cur_batch) < effective_batch_size and (tok_len - cur_min_len) <= max_len_diff:
+                cur_batch.append(item)
+            else:
+                batches.append(cur_batch)
+                cur_batch = [item]
+                cur_min_len = tok_len
+        if cur_batch:
+            batches.append(cur_batch)
 
         gen_kwargs = dict(
             cond_mel_lengths=cond_mel_lengths,
@@ -321,8 +349,7 @@ class IndexTTS:
             gen_kwargs["length_penalty"] = 0.0
 
         with torch.inference_mode():
-            for start in range(0, len(items), batch_size):
-                chunk = items[start : start + batch_size]
+            for chunk in batches:
                 tok_list = [x[1] for x in chunk]
 
                 with torch.amp.autocast(self.device, enabled=self.dtype is not None, dtype=self.dtype):
