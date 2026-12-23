@@ -84,6 +84,7 @@ class BatchAutomationService:
         self.scheduler = BatchTtsScheduler(
             config_manager=self.batch_config,
             scanner=self.scanner,
+            use_event_watcher=True,
         )
 
         with _ACTIVE_SERVICES_LOCK:
@@ -236,11 +237,19 @@ class BatchAutomationService:
 
     def add_or_update_rule(self, watch_dir: str, voice_name: str) -> Tuple[bool, str]:
         """Add or update a watch directory to voice mapping rule."""
-        return self.batch_config.set_watch_rule(watch_dir, voice_name)
+        with self._control_lock:
+            ok, msg = self.batch_config.set_watch_rule(watch_dir, voice_name)
+            if ok and self.scheduler.get_status().get("running", False):
+                self.scheduler.reload_watchers()
+            return ok, msg
 
     def delete_rule(self, watch_dir: str) -> Tuple[bool, str]:
         """Remove a configured watch directory mapping rule."""
-        return self.batch_config.remove_watch_rule(watch_dir)
+        with self._control_lock:
+            ok, msg = self.batch_config.remove_watch_rule(watch_dir)
+            if ok and self.scheduler.get_status().get("running", False):
+                self.scheduler.reload_watchers()
+            return ok, msg
 
     def start_scheduler(self) -> Tuple[bool, str]:
         """Start the background periodic batch TTS scheduler."""
