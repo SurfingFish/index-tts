@@ -22,16 +22,16 @@ KEY_SCHEDULER_SPEECH_SPEED = "batch.scheduler.speech_speed"
 
 SPEECH_SPEED_PRESETS: Dict[str, Dict[str, Any]] = {
     "comfortable": {
-        "factor": 0.90,
-        "label": "听着能跟上的速度（0.90x 舒缓清晰）",
+        "factor": 0.88,
+        "label": "听着能跟上的速度（舒缓原生克隆，零后处理杂音）",
     },
     "normal": {
         "factor": 1.00,
-        "label": "正常倍速（1.00x 原速）",
+        "label": "正常倍速（原速直出）",
     },
     "slightly_fast": {
         "factor": 1.10,
-        "label": "稍快的速度（1.10x 轻快清晰）",
+        "label": "稍快的速度（轻快原生克隆，零后处理杂音）",
     },
 }
 DEFAULT_SPEECH_SPEED = "normal"

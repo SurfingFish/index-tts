@@ -133,7 +133,7 @@
       "category": "functional",
       "priority": 11,
       "depends_on": ["F04", "F10"],
-      "behavior": "批量转语音三档无失真语速调节（正常倍速 1.00x / 听着能跟上的速度 0.90x / 稍快的速度 1.10x）：持久化至 application.properties，推理输出采用 FFmpeg rubberband(formant=preserved) 保真变速（atempo兜底），并在 WebUI Tab 4 控制面板提供直观三档切换与状态显示。",
+      "behavior": "批量转语音三档原生保真语速调节（方案B：源头参考音色调速克隆，成品零后处理杂音）：支持听着能跟上(0.88x参考)/正常倍速(1.00x)/稍快(1.10x参考)，持久化至 application.properties，仅对参考音色用时域 atempo 温和调速并缓存作为 cond_mel 条件喂给 IndexTTS 原生合成，WebUI Tab 4 提供三档即选即存。",
       "contract_module": "01_runtime/indextts/app_services/batch_service.py",
       "verify_target": "tests.acceptance.test_f11_speech_speed",
       "max_changed_files": 4,

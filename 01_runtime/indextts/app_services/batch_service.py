@@ -37,21 +37,45 @@ def _find_ffmpeg() -> Optional[str]:
     return shutil.which("ffmpeg")
 
 
-def apply_speech_speed_wav(
-    input_wav: str | Path,
-    output_wav: str | Path,
-    speed_factor: float = 1.0,
-    timeout_sec: int = 120,
-) -> Path:
-    """Apply high-fidelity pitch-preserving speech speed adjustment and atomically write WAV.
+def _atomic_copy_wav(src: Path, dst: Path) -> Path:
+    """Atomically copy a WAV file without modifying its audio samples."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() == dst.resolve():
+        return dst
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(dst.parent),
+        prefix=".batch_wav_",
+        suffix=".tmp.wav",
+    )
+    os.close(fd)
+    try:
+        shutil.copy2(src, tmp_name)
+        os.replace(tmp_name, dst)
+    except Exception:
+        if os.path.exists(tmp_name):
+            try:
+                os.remove(tmp_name)
+            except OSError:
+                pass
+        raise
+    return dst
 
-    When ``speed_factor`` is effectively 1.0, performs a lossless atomic copy with zero overhead.
-    Otherwise invokes FFmpeg with the ``rubberband`` formant-preserving filter and gracefully
-    falls back to ``atempo`` if ``rubberband`` is unavailable or fails.
+
+def prepare_speed_reference_wav(
+    orig_ref_wav: str | Path,
+    speed_factor: float = 1.0,
+    cache_dir: str | Path | None = None,
+    timeout_sec: int = 30,
+) -> Path:
+    """Prepare a tempo-adjusted reference prompt WAV (Plan B) using time-domain atempo.
+
+    By adjusting only the short 5~10s reference prompt and letting IndexTTS + BigVGAN
+    synthesise the target speech natively (with ZERO post-processing on the output WAV),
+    the generated voice keeps natural prosody and timbre without phase-vocoder artifacts.
     """
-    src = Path(input_wav).expanduser().resolve()
+    src = Path(orig_ref_wav).expanduser().resolve()
     if not src.exists() or not src.is_file() or src.stat().st_size <= 0:
-        raise RuntimeError(f"输入音频文件不存在或为空：{src}")
+        raise RuntimeError(f"参考音色音频不存在或为空：{src}")
 
     try:
         factor = float(speed_factor)
@@ -60,62 +84,53 @@ def apply_speech_speed_wav(
     if math.isnan(factor) or math.isinf(factor) or factor <= 0:
         raise ValueError(f"语速倍率必须为正数：{speed_factor}")
 
-    dst = Path(output_wav).expanduser().resolve()
-    dst.parent.mkdir(parents=True, exist_ok=True)
-
-    # 1.00x: lossless zero-overhead atomic copy
     if abs(factor - 1.0) < 1e-3:
-        if src != dst:
-            fd, tmp_name = tempfile.mkstemp(
-                dir=str(dst.parent),
-                prefix=".batch_wav_",
-                suffix=".tmp.wav",
-            )
-            os.close(fd)
-            try:
-                shutil.copy2(src, tmp_name)
-                os.replace(tmp_name, dst)
-            except Exception:
-                if os.path.exists(tmp_name):
-                    try:
-                        os.remove(tmp_name)
-                    except OSError:
-                        pass
-                raise
-        return dst
+        return src
 
     ffmpeg_bin = _find_ffmpeg()
     if not ffmpeg_bin:
-        raise RuntimeError("未找到 ffmpeg 可执行文件，无法执行保真语速调节")
+        raise RuntimeError("未找到 ffmpeg 可执行文件，无法预处理参考音色语速")
+
+    st = src.stat()
+    target_cache_dir = (
+        Path(cache_dir).expanduser().resolve()
+        if cache_dir is not None
+        else (src.parent / ".speed_ref_cache").resolve()
+    )
+    target_cache_dir.mkdir(parents=True, exist_ok=True)
+    speed_tag = f"{int(round(factor * 100)):03d}"
+    cached_wav = target_cache_dir / f"{src.stem}_{st.st_size}_{st.st_mtime_ns}_s{speed_tag}.wav"
+    if cached_wav.exists() and cached_wav.is_file() and cached_wav.stat().st_size > 44:
+        return cached_wav
 
     fd, tmp_name = tempfile.mkstemp(
-        dir=str(dst.parent),
-        prefix=".batch_speed_",
+        dir=str(target_cache_dir),
+        prefix=".ref_speed_",
         suffix=".tmp.wav",
     )
     os.close(fd)
     tmp_path = Path(tmp_name)
 
-    def _run_filter(filter_expr: str) -> subprocess.CompletedProcess:
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            str(src),
-            "-af",
-            filter_expr,
-            "-ar",
-            "24000",
-            "-ac",
-            "1",
-            "-c:a",
-            "pcm_s16le",
-            str(tmp_path),
-        ]
-        return subprocess.run(
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(src),
+        "-af",
+        f"atempo={factor:.2f}",
+        "-ar",
+        "24000",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        str(tmp_path),
+    ]
+    try:
+        proc = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
@@ -124,32 +139,10 @@ def apply_speech_speed_wav(
             timeout=timeout_sec,
             check=False,
         )
-
-    rubberband_filter = (
-        f"rubberband=tempo={factor:.2f}:pitch=1.0:formant=preserved:transients=crisp:pitchq=quality"
-    )
-    atempo_filter = f"atempo={factor:.2f}"
-
-    try:
-        proc = _run_filter(rubberband_filter)
-        ok = proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 44
-        if not ok:
-            rb_err = (proc.stderr or "").strip()
-            logger.warning(
-                "FFmpeg rubberband 语速调节失败（rc=%s, err=%s），自动降级为 atempo=%.2f",
-                proc.returncode,
-                rb_err,
-                factor,
-            )
-            proc = _run_filter(atempo_filter)
-            ok = proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 44
-            if not ok:
-                at_err = (proc.stderr or "").strip()
-                raise RuntimeError(
-                    f"FFmpeg 语速调节失败（rubberband: {rb_err or 'failed'}; atempo: {at_err or 'failed'}）"
-                )
-
-        os.replace(tmp_path, dst)
+        if proc.returncode != 0 or not tmp_path.exists() or tmp_path.stat().st_size <= 44:
+            err = (proc.stderr or "").strip()
+            raise RuntimeError(f"参考音色语速预处理失败 (rc={proc.returncode}): {err}")
+        os.replace(tmp_path, cached_wav)
     except Exception:
         if tmp_path.exists():
             try:
@@ -158,10 +151,22 @@ def apply_speech_speed_wav(
                 pass
         raise
 
-    if not dst.exists() or not dst.is_file() or dst.stat().st_size <= 44:
-        raise RuntimeError(f"语速调节输出音频校验失败：{dst}")
+    return cached_wav
 
-    return dst
+
+def apply_speech_speed_wav(
+    input_wav: str | Path,
+    output_wav: str | Path,
+    speed_factor: float = 1.0,
+    timeout_sec: int = 120,
+) -> Path:
+    """Backward-compatible lossless copy helper (or time-domain atempo if explicitly requested)."""
+    src = Path(input_wav).expanduser().resolve()
+    dst = Path(output_wav).expanduser().resolve()
+    if abs(float(speed_factor) - 1.0) < 1e-3:
+        return _atomic_copy_wav(src, dst)
+    prepared = prepare_speed_reference_wav(src, speed_factor=speed_factor, cache_dir=dst.parent, timeout_sec=timeout_sec)
+    return _atomic_copy_wav(prepared, dst)
 
 
 def _shutdown_all_services() -> None:
@@ -259,9 +264,25 @@ class BatchAutomationService:
         raise ValueError(f"音色「{target}」在音色库中不存在或已被删除")
 
     def _synthesize_for_batch(self, text: str, voice_name: str, output_wav_path: Path) -> Path:
-        """Synthesize one batch .txt item using the shared GPU infer_lock and atomically stage WAV."""
+        """Synthesize one batch .txt item using Plan B prompt-speed cloning (zero output post-processing)."""
         profile = self._resolve_voice_profile(voice_name)
         target_wav = Path(output_wav_path).expanduser().resolve()
+
+        speed_factor = float(
+            self.batch_config.get_scheduler_config().get("speech_speed_factor", 1.0)
+        )
+        orig_ref_path = self.voice_library.get_voice_audio_path(profile.id)
+        if not orig_ref_path:
+            raise RuntimeError(f"音色「{profile.name}」的参考音频文件已丢失")
+
+        ref_override: Optional[Path] = None
+        if abs(speed_factor - 1.0) >= 1e-3:
+            ref_cache_dir = self.properties_path.parent / ".speed_ref_cache"
+            ref_override = prepare_speed_reference_wav(
+                orig_ref_path,
+                speed_factor=speed_factor,
+                cache_dir=ref_cache_dir,
+            )
 
         with self.infer_lock:
             result = self.synthesis_service.synthesize(
@@ -269,16 +290,15 @@ class BatchAutomationService:
                 text=text,
                 task_label=target_wav.stem,
                 fast_mode=self.fast_mode,
+                ref_audio_override=ref_override,
             )
 
         src_wav = Path(result.final_audio_path).resolve()
         if not src_wav.exists() or not src_wav.is_file() or src_wav.stat().st_size <= 0:
             raise RuntimeError(f"合成结果音频不存在或为空：{src_wav}")
 
-        speed_factor = float(
-            self.batch_config.get_scheduler_config().get("speech_speed_factor", 1.0)
-        )
-        apply_speech_speed_wav(src_wav, target_wav, speed_factor=speed_factor)
+        # Plan B: zero post-processing on synthesized output; lossless atomic copy
+        _atomic_copy_wav(src_wav, target_wav)
 
         if not target_wav.exists() or not target_wav.is_file() or target_wav.stat().st_size <= 0:
             raise RuntimeError(f"目标输出音频校验失败（不存在或为空）：{target_wav}")

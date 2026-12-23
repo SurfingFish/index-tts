@@ -559,6 +559,7 @@ class SynthesisService:
         task_label: str = "",
         fast_mode: bool = True,
         progress_cb: Optional[Callable[[float, str], None]] = None,
+        ref_audio_override: Optional[str | Path] = None,
     ) -> SynthesisResult:
         if not voice_id:
             raise ValueError("请先在音色列表中选择一个已保存的参考音色")
@@ -567,6 +568,11 @@ class SynthesisService:
         ref_audio_path = self.voice_library.get_voice_audio_path(voice_id)
         if not voice or not ref_audio_path:
             raise ValueError("所选音色不存在或音频文件已丢失，请刷新音色列表")
+        if ref_audio_override is not None:
+            override_p = Path(ref_audio_override).expanduser().resolve()
+            if not override_p.exists() or not override_p.is_file():
+                raise ValueError(f"指定的参考音频覆盖文件不存在：{override_p}")
+            ref_audio_path = override_p
 
         effective_text = (text or "").strip()
         if not effective_text and uploaded_text_file:

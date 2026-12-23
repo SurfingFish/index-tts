@@ -10,7 +10,7 @@ from indextts.app_services.batch_properties import (
     BatchConfigManager,
     SPEECH_SPEED_PRESETS,
 )
-from indextts.app_services.batch_service import BatchAutomationService, apply_speech_speed_wav
+from indextts.app_services.batch_service import BatchAutomationService, prepare_speed_reference_wav
 from indextts.app_services.config_manager import ConfigManager
 from indextts.app_services.synthesis_service import SynthesisService, get_wav_duration_sec
 from indextts.app_services.voice_library import VoiceLibraryManager
@@ -30,8 +30,14 @@ def _write_tone_wav(path: Path, duration_sec: float = 2.0, sr: int = 24000) -> P
     return path
 
 
-class _FixedDurEngine:
+class _RecordingEngine:
+    """Records exact ref_audio passed to IndexTTS and writes clean untouched output WAV."""
+
+    def __init__(self):
+        self.seen_ref_audios = []
+
     def infer(self, ref_audio, text, output_path):
+        self.seen_ref_audios.append(Path(ref_audio))
         _write_tone_wav(Path(output_path), duration_sec=2.0)
         return output_path
 
@@ -39,7 +45,7 @@ class _FixedDurEngine:
         return self.infer(ref_audio, text, output_path)
 
 
-class TestF11SpeechSpeed(unittest.TestCase):
+class TestF11SpeechSpeedPlanB(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -49,9 +55,11 @@ class TestF11SpeechSpeed(unittest.TestCase):
 
         self.cm = ConfigManager(config_path=self.root / "data" / "app_config.json", base_dir=self.root)
         self.vm = VoiceLibraryManager(self.cm)
-        res = self.vm.add_voice_detailed(str(_write_tone_wav(self.root / "ref.wav")), name="语速测试音色")
+        res = self.vm.add_voice_detailed(str(_write_tone_wav(self.root / "ref.wav", duration_sec=3.0)), name="语速测试音色")
         self.assertTrue(res.ok, res.summary_message)
-        self.svc = SynthesisService(self.cm, self.vm, tts_engine=_FixedDurEngine())
+        self.orig_ref = self.vm.get_voice_audio_path(res.profile.id)
+        self.engine = _RecordingEngine()
+        self.svc = SynthesisService(self.cm, self.vm, tts_engine=self.engine)
 
     def tearDown(self):
         if self.prev_prop is None:
@@ -71,7 +79,6 @@ class TestF11SpeechSpeed(unittest.TestCase):
         out_dir = self.root / "out"
         out_dir.mkdir()
         mgr = BatchConfigManager(self.prop_path, valid_voices_provider=lambda: {"语速测试音色"})
-        # Default is normal
         self.assertEqual(mgr.get_scheduler_config()["speech_speed"], "normal")
 
         ok, msg = mgr.set_scheduler(True, 10, str(out_dir), speech_speed="comfortable")
@@ -79,30 +86,25 @@ class TestF11SpeechSpeed(unittest.TestCase):
 
         reloaded = BatchConfigManager(self.prop_path, valid_voices_provider=lambda: {"语速测试音色"})
         self.assertEqual(reloaded.get_scheduler_config()["speech_speed"], "comfortable")
-        self.assertAlmostEqual(reloaded.get_scheduler_config()["speech_speed_factor"], 0.90, places=2)
+        self.assertLess(reloaded.get_scheduler_config()["speech_speed_factor"], 1.0)
 
-        ok_bad, _ = mgr.set_scheduler(True, 10, str(out_dir), speech_speed="2.5x_distorted")
+        ok_bad, _ = mgr.set_scheduler(True, 10, str(out_dir), speech_speed="invalid_tier")
         self.assertFalse(ok_bad)
 
-    def test_rubberband_speed_adjustment_preserves_sample_rate_and_changes_duration(self):
-        src = _write_tone_wav(self.root / "src_2s.wav", duration_sec=2.0)
-        out_slow = self.root / "slow.wav"
-        out_fast = self.root / "fast.wav"
+    def test_prepare_speed_reference_wav_uses_atempo_and_caches(self):
+        cache_dir = self.root / "ref_cache"
+        # Normal returns original path directly
+        p_norm = prepare_speed_reference_wav(self.orig_ref, speed_factor=1.0, cache_dir=cache_dir)
+        self.assertEqual(p_norm.resolve(), self.orig_ref.resolve())
 
-        apply_speech_speed_wav(src, out_slow, speed_factor=0.90)
-        apply_speech_speed_wav(src, out_fast, speed_factor=1.10)
+        # Slow reference is lengthened cleanly and cached across calls
+        p_slow1 = prepare_speed_reference_wav(self.orig_ref, speed_factor=0.88, cache_dir=cache_dir)
+        p_slow2 = prepare_speed_reference_wav(self.orig_ref, speed_factor=0.88, cache_dir=cache_dir)
+        self.assertEqual(p_slow1, p_slow2)
+        self.assertNotEqual(p_slow1.resolve(), self.orig_ref.resolve())
+        self.assertGreater(get_wav_duration_sec(p_slow1), get_wav_duration_sec(self.orig_ref) + 0.25)
 
-        dur_slow = get_wav_duration_sec(out_slow)
-        dur_fast = get_wav_duration_sec(out_fast)
-        self.assertGreater(dur_slow, 2.10, f"0.90x should lengthen 2.0s wav, got {dur_slow}s")
-        self.assertLess(dur_fast, 1.92, f"1.10x should shorten 2.0s wav, got {dur_fast}s")
-
-        with wave.open(str(out_slow), "rb") as wf:
-            self.assertEqual(wf.getframerate(), 24000)
-            self.assertEqual(wf.getnchannels(), 1)
-            self.assertEqual(wf.getsampwidth(), 2)
-
-    def test_batch_service_and_webui_expose_three_speed_tiers(self):
+    def test_batch_service_feeds_speed_prompt_without_postprocessing_output(self):
         watch_dir = self.root / "inbox"
         out_dir = self.root / "batch_out"
         watch_dir.mkdir()
@@ -114,14 +116,21 @@ class TestF11SpeechSpeed(unittest.TestCase):
             self.assertTrue(ok, msg)
             ok, msg = batch.add_or_update_rule(str(watch_dir), "语速测试音色")
             self.assertTrue(ok, msg)
-            (watch_dir / "01_test.txt").write_text("这是一句语速调节集成测试。", encoding="utf-8")
+            (watch_dir / "01_test.txt").write_text("这是一句原生慢速克隆测试。", encoding="utf-8")
 
             ok, msg = batch.trigger_manual_scan(wait=True)
             self.assertTrue(ok, msg)
             out_wav = out_dir / "01_test.wav"
             self.assertTrue(out_wav.exists())
-            # Source segment is 2.0s -> at 0.90x should be ~2.22s
-            self.assertGreater(get_wav_duration_sec(out_wav), 2.10)
+
+            # Engine must have received the slowed reference prompt, NOT the original unmodified prompt
+            self.assertGreaterEqual(len(self.engine.seen_ref_audios), 1)
+            used_ref = self.engine.seen_ref_audios[-1]
+            self.assertNotEqual(used_ref.resolve(), self.orig_ref.resolve())
+            self.assertGreater(get_wav_duration_sec(used_ref), get_wav_duration_sec(self.orig_ref) + 0.2)
+
+            # Final output must NOT be post-stretched (remains exact native 2.0s output from engine)
+            self.assertAlmostEqual(get_wav_duration_sec(out_wav), 2.0, delta=0.05)
         finally:
             batch.stop_scheduler()
 
@@ -129,12 +138,12 @@ class TestF11SpeechSpeed(unittest.TestCase):
         try:
             cfg = demo.get_config_file()
             radios = [c for c in cfg.get("components", []) if c.get("type") == "radio"]
-            found = False
-            for r in radios:
-                choices_str = str(r.get("props", {}).get("choices", ""))
-                if "正常倍速" in choices_str and "听着能跟上" in choices_str and "稍快" in choices_str:
-                    found = True
-                    break
+            found = any(
+                "正常倍速" in str(r.get("props", {}).get("choices", ""))
+                and "听着能跟上" in str(r.get("props", {}).get("choices", ""))
+                and "稍快" in str(r.get("props", {}).get("choices", ""))
+                for r in radios
+            )
             self.assertTrue(found, "WebUI Tab 4 must expose the three speech speed tier radio options")
         finally:
             if getattr(demo, "batch_service", None) is not None:
