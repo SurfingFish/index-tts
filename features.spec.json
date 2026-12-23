@@ -72,6 +72,61 @@
       "verify_target": "tests.acceptance.test_f05_webui_batch_tab",
       "max_changed_files": 4,
       "max_attempts": 3
+    },
+    {
+      "id": "F06",
+      "category": "functional",
+      "priority": 6,
+      "depends_on": ["F05"],
+      "behavior": "全面中文朗读文本规范化与分句修复：禁止在小数点(1.5万)断句、禁止切出孤立引号/括号句；把破折号/省略号/波浪号转为自然停顿或范围词(到)而非“减减”；清理Markdown/括号/书名号等不符中文朗读语境的符号；规范化常见数学与单位符号，保留拼音纠音语法。",
+      "contract_module": "01_runtime/indextts/utils/chinese_text_cleaner.py",
+      "verify_target": "tests.acceptance.test_f06_chinese_text_norm",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F07",
+      "category": "functional",
+      "priority": 7,
+      "depends_on": ["F02", "F06"],
+      "behavior": "文件准入过滤与 Windows 转换中独占文件锁：直接过滤 0 字节文件与超过 100,000 字文本并记录过滤原因不重复扫；转换期间对源 .txt 施加 Win32 CreateFileW(FILE_SHARE_READ) 内核锁禁止外部修改/删除/移动，完成后释放锁移入 done/；维护最近处理/过滤/失败记录与当前处理文件状态。",
+      "contract_module": "01_runtime/indextts/app_services/batch_scanner.py",
+      "verify_target": "tests.acceptance.test_f07_filter_and_file_lock",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F08",
+      "category": "functional",
+      "priority": 8,
+      "depends_on": ["F03", "F04", "F07"],
+      "behavior": "Windows 原生 ReadDirectoryChangesW 事件驱动目录监听：启动先扫存量 .txt 一次，随后进入纯内核事件监听（无变动 0 扫描），带写入防抖与防重入锁，支持目录配置变更热更新与干净停机零句柄/线程泄漏。",
+      "contract_module": "01_runtime/indextts/app_services/batch_watcher.py",
+      "verify_target": "tests.acceptance.test_f08_event_watcher",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F09",
+      "category": "functional",
+      "priority": 9,
+      "depends_on": ["F06"],
+      "behavior": "不降速前提下的长句意群切分与音色/语速稳态推理：对超长句按中文自然停顿控长切分防开头抢读；将 inference_speech_batch 升级为 Left-Padding + 长度紧桶分批 + 稳态采样消除音色突兀低沉；句间柔和 RMS 响度对齐与短淡入淡出。",
+      "contract_module": "01_runtime/indextts/gpt/model.py",
+      "verify_target": "tests.acceptance.test_f09_prosody_and_speed",
+      "max_changed_files": 4,
+      "max_attempts": 3
+    },
+    {
+      "id": "F10",
+      "category": "functional",
+      "priority": 10,
+      "depends_on": ["F07", "F08", "F09"],
+      "behavior": "WebUI 自动化控制面板升级：将 Tab 4 重构为可视化控制面板（KPI 状态卡片、事件驱动模式标识、当前处理中文件、结构化任务/过滤/失败明细表与目录音色配置），既有功能与探活零回归。",
+      "contract_module": "01_runtime/webui.py",
+      "verify_target": "tests.acceptance.test_f10_control_dashboard",
+      "max_changed_files": 4,
+      "max_attempts": 3
     }
   ]
 }
