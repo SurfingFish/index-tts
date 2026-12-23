@@ -100,10 +100,10 @@ def min_expected_duration_sec(text: str) -> float:
     """Minimum physically plausible speech duration for a sentence to detect premature GPT truncation."""
     units = count_spoken_units(text)
     if units <= 2:
-        return 0.35
+        return 0.30
     if units <= 6:
-        return max(0.7, units * 0.16)
-    return max(1.2, units * 0.195)
+        return max(0.55, units * 0.135)
+    return max(0.95, units * 0.145)
 
 
 def get_wav_duration_sec(wav_path: Path) -> float:

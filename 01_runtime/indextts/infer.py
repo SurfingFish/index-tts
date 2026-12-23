@@ -275,7 +275,7 @@ class IndexTTS:
         texts,
         output_paths,
         batch_size=5,
-        max_len_diff=10,
+        max_len_diff=14,
         temperature=0.72,
         num_beams=1,
         top_p=0.78,
