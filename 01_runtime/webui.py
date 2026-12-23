@@ -19,6 +19,10 @@ if indextts_dir not in sys.path:
 import gradio as gr
 
 from config import configure_local_network_env, webui_host, webui_port_infer_tts
+from indextts.app_services.batch_properties import (
+    DEFAULT_SPEECH_SPEED,
+    SPEECH_SPEED_PRESETS,
+)
 from indextts.app_services.batch_service import BatchAutomationService
 from indextts.app_services.config_manager import ConfigManager
 from indextts.app_services.synthesis_service import (
@@ -211,6 +215,11 @@ BATCH_GUARD_BAR_HTML = (
     "</div>"
 )
 
+BATCH_SPEECH_SPEED_CHOICES = [
+    (str(meta["label"]), key)
+    for key, meta in SPEECH_SPEED_PRESETS.items()
+]
+
 
 UPLOAD_SCOPE_HTML = (
     "<div class='scope-box'>"
@@ -340,6 +349,15 @@ def _render_batch_dashboard_html(snapshot: dict) -> str:
     enabled = bool(sched_cfg.get("enabled", False))
     enabled_text = "已启用" if enabled else "未启用"
     output_dir = html.escape(str(sched_cfg.get("output_dir", "") or "（未配置）"))
+    speed_key = str(sched_cfg.get("speech_speed", DEFAULT_SPEECH_SPEED) or DEFAULT_SPEECH_SPEED)
+    default_speed_label = str(SPEECH_SPEED_PRESETS[DEFAULT_SPEECH_SPEED]["label"])
+    speed_label = html.escape(
+        str(
+            sched_cfg.get("speech_speed_label")
+            or SPEECH_SPEED_PRESETS.get(speed_key, {}).get("label")
+            or default_speed_label
+        )
+    )
 
     completed_cnt = html.escape(str(stats.get("completed", 0)))
     filtered_cnt = html.escape(str(stats.get("filtered", 0)))
@@ -410,9 +428,10 @@ def _render_batch_dashboard_html(snapshot: dict) -> str:
     )
     card_4 = (
         "<div class='kpi-card'>"
-        "<div class='kpi-label'>监控目录与配置文件</div>"
+        "<div class='kpi-label'>监控目录与语速配置</div>"
         f"<div class='kpi-value'>{html.escape(str(rules_count))} 个监控目录</div>"
         "<div class='kpi-sub'>"
+        f"当前语速：<span class='badge-ok'>{speed_label}</span><br>"
         f"{html.escape(active_watch_note)}<br>"
         f"配置：<code>{props_path}</code><br>"
         f"输出：<code>{output_dir}</code>"
@@ -642,13 +661,26 @@ def build_demo(
             raw["voice_library_dir"],
         )
 
-    def on_save_batch_config(enabled, interval_sec, output_dir):
-        ok, msg = batch_svc.save_scheduler_settings(bool(enabled), interval_sec, str(output_dir or ""))
+    def on_save_batch_config(enabled, interval_sec, output_dir, speech_speed=None):
+        ok, msg = batch_svc.save_scheduler_settings(
+            bool(enabled),
+            interval_sec,
+            str(output_dir or ""),
+            speech_speed=speech_speed,
+        )
         snap = batch_svc.get_snapshot()
         return (
             _render_action_feedback(ok, msg),
             _render_batch_dashboard_html(snap),
             _format_batch_records_rows(snap),
+        )
+
+    def on_change_batch_speech_speed(speech_speed):
+        ok, msg = batch_svc.set_speech_speed(str(speech_speed or DEFAULT_SPEECH_SPEED))
+        snap = batch_svc.get_snapshot()
+        return (
+            _render_action_feedback(ok, msg),
+            _render_batch_dashboard_html(snap),
         )
 
     def on_start_batch_scheduler():
@@ -680,11 +712,16 @@ def build_demo(
 
     def on_refresh_batch_status(current_batch_voice=None):
         snap = batch_svc.get_snapshot()
+        sched = snap.get("scheduler_config", {}) or {}
+        cur_speed = str(sched.get("speech_speed", DEFAULT_SPEECH_SPEED) or DEFAULT_SPEECH_SPEED)
+        if cur_speed not in SPEECH_SPEED_PRESETS:
+            cur_speed = DEFAULT_SPEECH_SPEED
         return (
             _render_batch_dashboard_html(snap),
             snap["watch_rules_rows"],
             _format_batch_records_rows(snap),
             _batch_voice_dropdown_update(current_batch_voice),
+            gr.update(value=cur_speed),
         )
 
     def on_add_batch_rule(watch_dir, voice_name):
@@ -725,6 +762,9 @@ def build_demo(
     initial_batch_voice_names = init_batch_snapshot.get("voice_names", [])
     initial_batch_voice = initial_batch_voice_names[0] if initial_batch_voice_names else None
     initial_batch_output_dir = str(init_sched_cfg.get("output_dir", "") or cm.get_resolved_paths()["output_dir"])
+    initial_batch_speech_speed = str(init_sched_cfg.get("speech_speed", DEFAULT_SPEECH_SPEED) or DEFAULT_SPEECH_SPEED)
+    if initial_batch_speech_speed not in SPEECH_SPEED_PRESETS:
+        initial_batch_speech_speed = DEFAULT_SPEECH_SPEED
 
     with gr.Blocks(title="IndexTTS 智能配音工作台", css=CUSTOM_CSS, theme=gr.themes.Soft()) as demo:
         gr.HTML(
@@ -908,6 +948,14 @@ def build_demo(
                 # 3. 下方两栏清晰分区
                 with gr.Row():
                     with gr.Column(scale=4):
+                        gr.Markdown("### 🎚️ 批量朗读语速（保真不变调 · 切换即保存）")
+                        batch_speech_speed_radio = gr.Radio(
+                            label="选择批量转语音输出语速档位（自动持久化至 application.properties）",
+                            choices=BATCH_SPEECH_SPEED_CHOICES,
+                            value=initial_batch_speech_speed,
+                            interactive=True,
+                        )
+
                         gr.Markdown("### 📁 监听目录 ↔ 音色映射配置")
                         batch_watch_dir_input = gr.Textbox(
                             label="监听目录路径",
@@ -1112,9 +1160,15 @@ def build_demo(
         )
 
         # ==================== Tab 4 Event Wiring ====================
+        batch_speech_speed_radio.change(
+            on_change_batch_speech_speed,
+            inputs=[batch_speech_speed_radio],
+            outputs=[batch_action_status_html, batch_kpi_html],
+        )
+
         batch_save_cfg_btn.click(
             on_save_batch_config,
-            inputs=[batch_enabled_cb, batch_interval_num, batch_output_dir_tb],
+            inputs=[batch_enabled_cb, batch_interval_num, batch_output_dir_tb, batch_speech_speed_radio],
             outputs=[batch_action_status_html, batch_kpi_html, batch_records_table],
         )
 
@@ -1139,7 +1193,13 @@ def build_demo(
         batch_refresh_btn.click(
             on_refresh_batch_status,
             inputs=[batch_voice_dropdown],
-            outputs=[batch_kpi_html, batch_rules_table, batch_records_table, batch_voice_dropdown],
+            outputs=[
+                batch_kpi_html,
+                batch_rules_table,
+                batch_records_table,
+                batch_voice_dropdown,
+                batch_speech_speed_radio,
+            ],
         )
 
         batch_add_rule_btn.click(

@@ -18,6 +18,23 @@ DEFAULT_PROPERTIES_FILE = _default_data_base() / "data" / "application.propertie
 KEY_SCHEDULER_ENABLED = "batch.scheduler.enabled"
 KEY_SCHEDULER_INTERVAL_SEC = "batch.scheduler.interval_sec"
 KEY_SCHEDULER_OUTPUT_DIR = "batch.scheduler.output_dir"
+KEY_SCHEDULER_SPEECH_SPEED = "batch.scheduler.speech_speed"
+
+SPEECH_SPEED_PRESETS: Dict[str, Dict[str, Any]] = {
+    "comfortable": {
+        "factor": 0.90,
+        "label": "听着能跟上的速度（0.90x 舒缓清晰）",
+    },
+    "normal": {
+        "factor": 1.00,
+        "label": "正常倍速（1.00x 原速）",
+    },
+    "slightly_fast": {
+        "factor": 1.10,
+        "label": "稍快的速度（1.10x 轻快清晰）",
+    },
+}
+DEFAULT_SPEECH_SPEED = "normal"
 
 _WATCH_RULE_KEY_RE = re.compile(r"^batch\.watch\.([^.]+)\.(dir|voice)$")
 
@@ -258,6 +275,7 @@ class BatchConfigManager:
         self._enabled: bool = False
         self._interval_sec: float = 10.0
         self._output_dir: str = ""
+        self._speech_speed: str = DEFAULT_SPEECH_SPEED
         self._watch_rules: Dict[str, str] = {}
 
         if self.properties_path.exists():
@@ -273,6 +291,7 @@ class BatchConfigManager:
             enabled = False
             interval_sec = 10.0
             output_dir = ""
+            speech_speed = DEFAULT_SPEECH_SPEED
             watch_rules: Dict[str, str] = {}
 
             if self.properties_path.exists():
@@ -297,6 +316,11 @@ class BatchConfigManager:
                             output_dir = str(_normalize_dir_path(raw_out))
                         except Exception:
                             output_dir = raw_out
+
+                if KEY_SCHEDULER_SPEECH_SPEED in props:
+                    raw_speed = props[KEY_SCHEDULER_SPEECH_SPEED].strip()
+                    if raw_speed in SPEECH_SPEED_PRESETS:
+                        speech_speed = raw_speed
 
                 grouped: Dict[str, Dict[str, str]] = {}
                 for key, val in props.items():
@@ -327,6 +351,7 @@ class BatchConfigManager:
             self._enabled = enabled
             self._interval_sec = interval_sec
             self._output_dir = output_dir
+            self._speech_speed = speech_speed
             self._watch_rules = watch_rules
 
     @staticmethod
@@ -345,12 +370,15 @@ class BatchConfigManager:
         interval_sec: float,
         output_dir: str,
         watch_rules: Dict[str, str],
+        speech_speed: str = DEFAULT_SPEECH_SPEED,
     ) -> None:
         self.properties_path.parent.mkdir(parents=True, exist_ok=True)
+        safe_speed = speech_speed if speech_speed in SPEECH_SPEED_PRESETS else DEFAULT_SPEECH_SPEED
         pairs: List[Tuple[str, str]] = [
             (KEY_SCHEDULER_ENABLED, "true" if enabled else "false"),
             (KEY_SCHEDULER_INTERVAL_SEC, repr(float(interval_sec))),
             (KEY_SCHEDULER_OUTPUT_DIR, output_dir),
+            (KEY_SCHEDULER_SPEECH_SPEED, safe_speed),
         ]
         for idx, (watch_dir, voice_name) in enumerate(sorted(watch_rules.items(), key=lambda kv: os.path.normcase(kv[0]))):
             pairs.append((f"batch.watch.{idx}.dir", watch_dir))
@@ -386,17 +414,42 @@ class BatchConfigManager:
     def get_scheduler_config(self) -> Dict[str, Any]:
         """Return a snapshot of scheduler settings."""
         with self._lock:
+            speed_key = self._speech_speed if self._speech_speed in SPEECH_SPEED_PRESETS else DEFAULT_SPEECH_SPEED
+            preset = SPEECH_SPEED_PRESETS[speed_key]
             return {
                 "enabled": self._enabled,
                 "interval_sec": self._interval_sec,
                 "output_dir": self._output_dir,
+                "speech_speed": speed_key,
+                "speech_speed_factor": float(preset["factor"]),
+                "speech_speed_label": str(preset["label"]),
             }
+
+    def set_speech_speed(self, speech_speed: str) -> Tuple[bool, str]:
+        """Validate and persist only the speech speed tier to application.properties."""
+        if not isinstance(speech_speed, str) or speech_speed.strip() not in SPEECH_SPEED_PRESETS:
+            valid_keys = ", ".join(SPEECH_SPEED_PRESETS.keys())
+            return False, f"不支持的语速档位：{speech_speed}（可选：{valid_keys}）"
+
+        target_speed = speech_speed.strip()
+        label = str(SPEECH_SPEED_PRESETS[target_speed]["label"])
+        with self._lock:
+            self._persist_locked(
+                self._enabled,
+                self._interval_sec,
+                self._output_dir,
+                self._watch_rules,
+                speech_speed=target_speed,
+            )
+            self._speech_speed = target_speed
+        return True, f"语速已切换为：{label}，下一个转换文件即生效"
 
     def set_scheduler(
         self,
         enabled: bool,
         interval_sec: float | int,
         output_dir: str | Path,
+        speech_speed: str | None = None,
     ) -> Tuple[bool, str]:
         """Validate and persist scheduler settings to application.properties."""
         if not isinstance(enabled, bool):
@@ -415,6 +468,13 @@ class BatchConfigManager:
         if output_dir is None or not str(output_dir).strip():
             return False, "输出目录不能为空"
 
+        validated_speed: str | None = None
+        if speech_speed is not None:
+            if not isinstance(speech_speed, str) or speech_speed.strip() not in SPEECH_SPEED_PRESETS:
+                valid_keys = ", ".join(SPEECH_SPEED_PRESETS.keys())
+                return False, f"不支持的语速档位：{speech_speed}（可选：{valid_keys}）"
+            validated_speed = speech_speed.strip()
+
         try:
             resolved_out = _normalize_dir_path(output_dir)
             if resolved_out.exists() and not resolved_out.is_dir():
@@ -431,10 +491,18 @@ class BatchConfigManager:
 
         out_str = str(resolved_out)
         with self._lock:
-            self._persist_locked(enabled, interval_val, out_str, self._watch_rules)
+            target_speed = validated_speed if validated_speed is not None else self._speech_speed
+            self._persist_locked(
+                enabled,
+                interval_val,
+                out_str,
+                self._watch_rules,
+                speech_speed=target_speed,
+            )
             self._enabled = enabled
             self._interval_sec = interval_val
             self._output_dir = out_str
+            self._speech_speed = target_speed
         return True, f"定时调度配置已保存至 {self.properties_path}"
 
     def get_watch_rules(self) -> Dict[str, str]:
@@ -471,7 +539,13 @@ class BatchConfigManager:
                 del updated_rules[existing_key]
             updated_rules[resolved_str] = voice
 
-            self._persist_locked(self._enabled, self._interval_sec, self._output_dir, updated_rules)
+            self._persist_locked(
+                self._enabled,
+                self._interval_sec,
+                self._output_dir,
+                updated_rules,
+                speech_speed=self._speech_speed,
+            )
             self._watch_rules = updated_rules
         return True, f"已保存目录监听规则：{resolved_str} -> {voice}"
 
@@ -492,6 +566,12 @@ class BatchConfigManager:
 
             updated_rules = dict(self._watch_rules)
             del updated_rules[existing_key]
-            self._persist_locked(self._enabled, self._interval_sec, self._output_dir, updated_rules)
+            self._persist_locked(
+                self._enabled,
+                self._interval_sec,
+                self._output_dir,
+                updated_rules,
+                speech_speed=self._speech_speed,
+            )
             self._watch_rules = updated_rules
         return True, f"已移除目录监听规则：{existing_key}"

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import atexit
 import logging
+import math
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import weakref
@@ -16,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from indextts.app_services.batch_properties import BatchConfigManager
 from indextts.app_services.batch_scanner import BatchTtsScanner
 from indextts.app_services.batch_scheduler import BatchTtsScheduler
-from indextts.app_services.config_manager import ConfigManager
+from indextts.app_services.config_manager import ConfigManager, PROJECT_ROOT
 from indextts.app_services.synthesis_service import SynthesisService
 from indextts.app_services.voice_library import VoiceLibraryManager, VoiceProfile
 
@@ -25,6 +27,141 @@ logger = logging.getLogger(__name__)
 
 _ACTIVE_SERVICES: "weakref.WeakSet[BatchAutomationService]" = weakref.WeakSet()
 _ACTIVE_SERVICES_LOCK = threading.Lock()
+
+
+def _find_ffmpeg() -> Optional[str]:
+    """Locate bundled FFmpeg executable first, falling back to system PATH."""
+    bundled = PROJECT_ROOT / "ffmpeg" / "bin" / "ffmpeg.exe"
+    if bundled.exists():
+        return str(bundled)
+    return shutil.which("ffmpeg")
+
+
+def apply_speech_speed_wav(
+    input_wav: str | Path,
+    output_wav: str | Path,
+    speed_factor: float = 1.0,
+    timeout_sec: int = 120,
+) -> Path:
+    """Apply high-fidelity pitch-preserving speech speed adjustment and atomically write WAV.
+
+    When ``speed_factor`` is effectively 1.0, performs a lossless atomic copy with zero overhead.
+    Otherwise invokes FFmpeg with the ``rubberband`` formant-preserving filter and gracefully
+    falls back to ``atempo`` if ``rubberband`` is unavailable or fails.
+    """
+    src = Path(input_wav).expanduser().resolve()
+    if not src.exists() or not src.is_file() or src.stat().st_size <= 0:
+        raise RuntimeError(f"输入音频文件不存在或为空：{src}")
+
+    try:
+        factor = float(speed_factor)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"无效的语速倍率：{speed_factor}") from exc
+    if math.isnan(factor) or math.isinf(factor) or factor <= 0:
+        raise ValueError(f"语速倍率必须为正数：{speed_factor}")
+
+    dst = Path(output_wav).expanduser().resolve()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1.00x: lossless zero-overhead atomic copy
+    if abs(factor - 1.0) < 1e-3:
+        if src != dst:
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(dst.parent),
+                prefix=".batch_wav_",
+                suffix=".tmp.wav",
+            )
+            os.close(fd)
+            try:
+                shutil.copy2(src, tmp_name)
+                os.replace(tmp_name, dst)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    try:
+                        os.remove(tmp_name)
+                    except OSError:
+                        pass
+                raise
+        return dst
+
+    ffmpeg_bin = _find_ffmpeg()
+    if not ffmpeg_bin:
+        raise RuntimeError("未找到 ffmpeg 可执行文件，无法执行保真语速调节")
+
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(dst.parent),
+        prefix=".batch_speed_",
+        suffix=".tmp.wav",
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+
+    def _run_filter(filter_expr: str) -> subprocess.CompletedProcess:
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            str(src),
+            "-af",
+            filter_expr,
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(tmp_path),
+        ]
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            check=False,
+        )
+
+    rubberband_filter = (
+        f"rubberband=tempo={factor:.2f}:pitch=1.0:formant=preserved:transients=crisp:pitchq=quality"
+    )
+    atempo_filter = f"atempo={factor:.2f}"
+
+    try:
+        proc = _run_filter(rubberband_filter)
+        ok = proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 44
+        if not ok:
+            rb_err = (proc.stderr or "").strip()
+            logger.warning(
+                "FFmpeg rubberband 语速调节失败（rc=%s, err=%s），自动降级为 atempo=%.2f",
+                proc.returncode,
+                rb_err,
+                factor,
+            )
+            proc = _run_filter(atempo_filter)
+            ok = proc.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 44
+            if not ok:
+                at_err = (proc.stderr or "").strip()
+                raise RuntimeError(
+                    f"FFmpeg 语速调节失败（rubberband: {rb_err or 'failed'}; atempo: {at_err or 'failed'}）"
+                )
+
+        os.replace(tmp_path, dst)
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+
+    if not dst.exists() or not dst.is_file() or dst.stat().st_size <= 44:
+        raise RuntimeError(f"语速调节输出音频校验失败：{dst}")
+
+    return dst
 
 
 def _shutdown_all_services() -> None:
@@ -138,24 +275,10 @@ class BatchAutomationService:
         if not src_wav.exists() or not src_wav.is_file() or src_wav.stat().st_size <= 0:
             raise RuntimeError(f"合成结果音频不存在或为空：{src_wav}")
 
-        target_wav.parent.mkdir(parents=True, exist_ok=True)
-        if src_wav != target_wav:
-            fd, tmp_name = tempfile.mkstemp(
-                dir=str(target_wav.parent),
-                prefix=".batch_wav_",
-                suffix=".tmp",
-            )
-            os.close(fd)
-            try:
-                shutil.copy2(src_wav, tmp_name)
-                os.replace(tmp_name, target_wav)
-            except Exception:
-                if os.path.exists(tmp_name):
-                    try:
-                        os.remove(tmp_name)
-                    except OSError:
-                        pass
-                raise
+        speed_factor = float(
+            self.batch_config.get_scheduler_config().get("speech_speed_factor", 1.0)
+        )
+        apply_speech_speed_wav(src_wav, target_wav, speed_factor=speed_factor)
 
         if not target_wav.exists() or not target_wav.is_file() or target_wav.stat().st_size <= 0:
             raise RuntimeError(f"目标输出音频校验失败（不存在或为空）：{target_wav}")
@@ -182,9 +305,14 @@ class BatchAutomationService:
             reverse=True,
         )
 
+        sched_cfg = self.batch_config.get_scheduler_config()
+
         return {
             "properties_path": str(self.properties_path),
-            "scheduler_config": self.batch_config.get_scheduler_config(),
+            "scheduler_config": sched_cfg,
+            "speech_speed": sched_cfg.get("speech_speed", "normal"),
+            "speech_speed_factor": sched_cfg.get("speech_speed_factor", 1.0),
+            "speech_speed_label": sched_cfg.get("speech_speed_label", ""),
             "watch_rules_rows": watch_rules_rows,
             "status": self.scheduler.get_status(),
             "voice_names": voice_names,
@@ -194,11 +322,17 @@ class BatchAutomationService:
             "stats": self.scanner.get_stats(),
         }
 
+    def set_speech_speed(self, speech_speed: str) -> Tuple[bool, str]:
+        """Update and persist the batch speech speed preset immediately."""
+        with self._control_lock:
+            return self.batch_config.set_speech_speed(speech_speed)
+
     def save_scheduler_settings(
         self,
         enabled: bool,
         interval_sec: float,
         output_dir: str,
+        speech_speed: Optional[str] = None,
     ) -> Tuple[bool, str]:
         """Persist scheduler settings and reconcile running scheduler state safely."""
         with self._control_lock:
@@ -210,6 +344,7 @@ class BatchAutomationService:
                 enabled=enabled,
                 interval_sec=interval_sec,
                 output_dir=output_dir,
+                speech_speed=speech_speed,
             )
             if not ok:
                 return False, msg
