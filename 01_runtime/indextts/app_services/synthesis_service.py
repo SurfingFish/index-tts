@@ -130,6 +130,65 @@ def split_clauses_for_fallback(sentence: str) -> List[str]:
     return merged if len(merged) > 1 else [sentence]
 
 
+_STRONG_SENTENCE_ENDINGS = set("。！？；!?;")
+_CLOSING_WRAPPERS = set("”’）》】」』\"')]")
+
+
+def _split_line_sentences(line: str) -> List[str]:
+    """Split a single cleaned line into sentences while protecting decimals and keeping closing quotes attached."""
+    n = len(line)
+    parts: List[str] = []
+    start = 0
+    i = 0
+
+    while i < n:
+        ch = line[i]
+        is_boundary = False
+        j = i + 1
+
+        if ch in _STRONG_SENTENCE_ENDINGS:
+            if ch == "!" and i + 1 < n and line[i + 1] == "=":
+                i += 1
+                continue
+            # Consume consecutive strong sentence-ending punctuation (e.g. ？！, ！！)
+            while j < n and line[j] in _STRONG_SENTENCE_ENDINGS:
+                j += 1
+            # Keep closing quotes/brackets attached to the ending sentence
+            while j < n and line[j] in _CLOSING_WRAPPERS:
+                j += 1
+            is_boundary = True
+        elif ch == ".":
+            prev_ch = line[i - 1] if i > 0 else ""
+            next_ch = line[i + 1] if i + 1 < n else ""
+            # Never split inside decimals (1.5, 3.14), numbered prefixes (1. ), or ellipses (...)
+            if (
+                prev_ch != "."
+                and next_ch != "."
+                and not prev_ch.isdigit()
+                and not next_ch.isdigit()
+            ):
+                while j < n and line[j] in _CLOSING_WRAPPERS:
+                    j += 1
+                if j == n or line[j].isspace():
+                    is_boundary = True
+
+        if is_boundary:
+            seg = line[start:j].strip()
+            if seg:
+                parts.append(seg)
+            while j < n and line[j].isspace():
+                j += 1
+            start = j
+            i = j
+        else:
+            i += 1
+
+    tail = line[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
 def parse_sentences(text: str) -> List[str]:
     """Clean and split input text into speakable sentences."""
     if not text or not text.strip():
@@ -139,10 +198,9 @@ def parse_sentences(text: str) -> List[str]:
         line = clean_cjk_spacing(line)
         if not line:
             continue
-        parts = re.split(r"(?<=[。！？；!?.;])\s*", line)
-        for p in parts:
+        for p in _split_line_sentences(line):
             p = clean_cjk_spacing(p)
-            if p:
+            if p and count_spoken_units(p) > 0:
                 sentences.append(p)
     return sentences
 
