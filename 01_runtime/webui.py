@@ -103,7 +103,113 @@ CUSTOM_CSS = """
     margin: 6px 0 0 18px;
     padding: 0;
 }
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+@media (max-width: 960px) {
+    .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 560px) {
+    .kpi-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.kpi-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+}
+.kpi-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+    letter-spacing: 0.02em;
+    margin-bottom: 6px;
+}
+.kpi-value {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.4;
+    word-break: break-word;
+}
+.kpi-sub {
+    font-size: 12px;
+    color: #475569;
+    margin-top: 8px;
+    line-height: 1.55;
+    word-break: break-all;
+}
+.kpi-sub code {
+    font-size: 11px;
+    background: #f1f5f9;
+    color: #1e293b;
+    padding: 1px 5px;
+    border-radius: 4px;
+}
+.badge-ok {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid #a7f3d0;
+    vertical-align: middle;
+}
+.badge-warn {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #fffbeb;
+    color: #92400e;
+    border: 1px solid #fde68a;
+    vertical-align: middle;
+}
+.badge-idle {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+    vertical-align: middle;
+}
+.guard-bar {
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-left: 3px solid #334155;
+    color: #334155;
+    font-size: 12.5px;
+    line-height: 1.55;
+    margin: 8px 0 12px 0;
+}
 """
+
+BATCH_GUARD_BAR_HTML = (
+    "<div class='guard-bar'>"
+    "<b>🛡️ 自动化护栏：</b>"
+    "仅扫描已配置目录 · 自动过滤 0 字节与 &gt;10万字文本 · 转换中文件锁定防改删移 · 成功后移入 <code>done/</code>"
+    "</div>"
+)
 
 
 UPLOAD_SCOPE_HTML = (
@@ -151,55 +257,174 @@ def _render_action_feedback(ok: bool, message: str) -> str:
     return f"<div class='diag-err'><b>❌ {esc_msg}</b></div>"
 
 
-def _format_failed_records_rows(snapshot: dict) -> list:
+def _format_size_and_chars(size_bytes: int, char_count: int) -> str:
+    try:
+        sz = max(0, int(size_bytes or 0))
+    except (TypeError, ValueError):
+        sz = 0
+    try:
+        chars = max(0, int(char_count or 0))
+    except (TypeError, ValueError):
+        chars = 0
+
+    if sz < 1024:
+        size_str = f"{sz} B"
+    elif sz < 1024 * 1024:
+        size_str = f"{sz / 1024:.1f} KB"
+    else:
+        size_str = f"{sz / (1024 * 1024):.2f} MB"
+    return f"{size_str} / {chars:,} 字"
+
+
+def _format_batch_records_rows(snapshot: dict) -> list:
+    status_labels = {
+        "completed": "✅ 已完成",
+        "filtered": "🚫 已过滤",
+        "failed": "❌ 失败",
+    }
     rows = []
+    recent = snapshot.get("recent_records", []) or []
+    if recent:
+        for rec in recent:
+            ts = str(rec.get("timestamp", "") or "").replace("T", " ")
+            raw_path = str(rec.get("file_path", "") or "")
+            filename = str(rec.get("filename") or (Path(raw_path).name if raw_path else ""))
+            raw_status = str(rec.get("status", "") or "")
+            status_text = status_labels.get(raw_status, raw_status)
+            size_chars = _format_size_and_chars(rec.get("size_bytes", 0), rec.get("char_count", 0))
+            voice_name = str(rec.get("voice_name", "") or "")
+            detail = str(rec.get("detail", "") or "")
+            rows.append([ts, filename, status_text, size_chars, voice_name, detail])
+        return rows
+
     for rec in snapshot.get("failed_records", []) or []:
-        rows.append(
-            [
-                str(rec.get("path", "")),
-                str(rec.get("voice", "")),
-                str(rec.get("error_type", "")),
-                str(rec.get("error", "")),
-                str(rec.get("failed_at", "")),
-            ]
-        )
+        ts = str(rec.get("failed_at", "") or "").replace("T", " ")
+        raw_path = str(rec.get("path", "") or "")
+        filename = Path(raw_path).name if raw_path else ""
+        size_chars = _format_size_and_chars(rec.get("size", 0), 0)
+        voice_name = str(rec.get("voice", "") or "")
+        err_type = str(rec.get("error_type", "") or "")
+        err_msg = str(rec.get("error", "") or "")
+        detail = f"[{err_type}] {err_msg}" if err_type else err_msg
+        rows.append([ts, filename, "❌ 失败", size_chars, voice_name, detail])
     return rows
 
 
-def _render_batch_status_html(snapshot: dict) -> str:
-    props_path = html.escape(str(snapshot.get("properties_path", "")))
+def _render_batch_dashboard_html(snapshot: dict) -> str:
+    props_path = html.escape(str(snapshot.get("properties_path", "") or ""))
     sched_cfg = snapshot.get("scheduler_config", {}) or {}
     status = snapshot.get("status", {}) or {}
+    stats = snapshot.get("stats", {}) or {}
     rules_count = len(snapshot.get("watch_rules_rows", []) or [])
-    failed_count = len(snapshot.get("failed_records", []) or [])
 
     running = bool(status.get("running", False))
     busy = bool(status.get("busy", False))
-    enabled = bool(sched_cfg.get("enabled", False))
-    interval_sec = html.escape(str(sched_cfg.get("interval_sec", "")))
-    output_dir = html.escape(str(sched_cfg.get("output_dir", "") or "（未配置）"))
+    mode_raw = str(status.get("mode", "event_driven") or "event_driven")
+    mode_label = (
+        "事件驱动 (ReadDirectoryChangesW)"
+        if mode_raw == "event_driven"
+        else "定时轮询模式"
+    )
+    watch_events = html.escape(str(status.get("watch_events_received", 0)))
+    watched_dirs_count = html.escape(str(status.get("watched_dirs_count", 0)))
     total_runs = html.escape(str(status.get("total_runs", 0)))
     skipped_overlaps = html.escape(str(status.get("skipped_overlaps", 0)))
-    last_run_at = html.escape(str(status.get("last_run_at") or "暂无"))
+    last_run_at = html.escape(str(status.get("last_run_at") or "暂无").replace("T", " "))
     last_error_raw = status.get("last_error")
-    last_error = html.escape(str(last_error_raw)) if last_error_raw else "无"
+    last_error_html = (
+        f"<br>最近异常：<code>{html.escape(str(last_error_raw))}</code>"
+        if last_error_raw
+        else ""
+    )
 
-    running_badge = "🟢 运行中" if running else "⚪ 已停止"
-    busy_badge = "🔥 扫描合成中" if busy else "💤 空闲"
-    enabled_badge = "已启用" if enabled else "未启用"
+    enabled = bool(sched_cfg.get("enabled", False))
+    enabled_text = "已启用" if enabled else "未启用"
+    output_dir = html.escape(str(sched_cfg.get("output_dir", "") or "（未配置）"))
 
-    return (
-        "<div class='status-box'>"
-        f"<b>📊 实时运行状态看板</b><br>"
-        f"• 配置文件路径：<code>{props_path}</code><br>"
-        f"• 调度器状态：<b>{running_badge}</b> ｜ 当前负载：<b>{busy_badge}</b><br>"
-        f"• 定时开关：{enabled_badge} ｜ 扫描间隔：<code>{interval_sec}</code> 秒 ｜ 已配置监听目录：<b>{rules_count}</b> 个<br>"
-        f"• 当前输出目录：<code>{output_dir}</code><br>"
-        f"• 累计扫描轮数：<b>{total_runs}</b> ｜ 跳过重入次数：<b>{skipped_overlaps}</b> ｜ 失败文件记录：<b>{failed_count}</b> 条<br>"
-        f"• 最近运行时间：<code>{last_run_at}</code><br>"
-        f"• 最近错误：<code>{last_error}</code>"
+    completed_cnt = html.escape(str(stats.get("completed", 0)))
+    filtered_cnt = html.escape(str(stats.get("filtered", 0)))
+    failed_cnt = html.escape(str(stats.get("failed", 0)))
+
+    if running:
+        engine_badge = "<span class='badge-ok'>● 运行中</span>"
+    else:
+        engine_badge = "<span class='badge-idle'>○ 已停止</span>"
+    if busy:
+        engine_badge += " <span class='badge-warn'>处理中</span>"
+
+    card_1 = (
+        "<div class='kpi-card'>"
+        "<div class='kpi-label'>监听引擎状态</div>"
+        f"<div class='kpi-value'>{engine_badge}</div>"
+        "<div class='kpi-sub'>"
+        f"模式：<b>{html.escape(mode_label)}</b><br>"
+        f"捕获事件：<b>{watch_events}</b> 次 · 触发扫描：<b>{total_runs}</b> 轮"
+        f"{last_error_html}"
+        "</div>"
         "</div>"
     )
+
+    current_file_raw = snapshot.get("current_file") or stats.get("current_file")
+    if current_file_raw:
+        current_name = html.escape(Path(str(current_file_raw)).name)
+        current_full = html.escape(str(current_file_raw))
+        card_2_value = f"<span title='{current_full}'>{current_name}</span>"
+        card_2_sub = (
+            "<span class='badge-warn'>🔒 OS 内核独占锁保护中，禁止改/删/移</span><br>"
+            f"路径：<code>{current_full}</code>"
+        )
+    else:
+        card_2_value = "<span class='badge-idle'>空闲等待目录变动</span>"
+        card_2_sub = (
+            f"最近扫描：<code>{last_run_at}</code><br>"
+            "串行独占执行，无并发显存冲突"
+        )
+
+    card_2 = (
+        "<div class='kpi-card'>"
+        "<div class='kpi-label'>当前正在处理</div>"
+        f"<div class='kpi-value'>{card_2_value}</div>"
+        f"<div class='kpi-sub'>{card_2_sub}</div>"
+        "</div>"
+    )
+
+    card_3 = (
+        "<div class='kpi-card'>"
+        "<div class='kpi-label'>处理统计（已完成 / 已过滤 / 失败）</div>"
+        "<div class='kpi-value'>"
+        f"<span style='color:#065f46'>{completed_cnt}</span> / "
+        f"<span style='color:#92400e'>{filtered_cnt}</span> / "
+        f"<span style='color:#991b1b'>{failed_cnt}</span>"
+        "</div>"
+        "<div class='kpi-sub'>"
+        f"已完成 <b>{completed_cnt}</b> · 已过滤 <b>{filtered_cnt}</b> · 失败 <b>{failed_cnt}</b><br>"
+        f"跳过重入：<b>{skipped_overlaps}</b> 次"
+        "</div>"
+        "</div>"
+    )
+
+    active_watch_note = (
+        f"内核活跃监听 {watched_dirs_count} 个"
+        if running and mode_raw == "event_driven"
+        else f"自动开关：{enabled_text}"
+    )
+    card_4 = (
+        "<div class='kpi-card'>"
+        "<div class='kpi-label'>监控目录与配置文件</div>"
+        f"<div class='kpi-value'>{html.escape(str(rules_count))} 个监控目录</div>"
+        "<div class='kpi-sub'>"
+        f"{html.escape(active_watch_note)}<br>"
+        f"配置：<code>{props_path}</code><br>"
+        f"输出：<code>{output_dir}</code>"
+        "</div>"
+        "</div>"
+    )
+
+    return f"<div class='kpi-grid'>{card_1}{card_2}{card_3}{card_4}</div>"
+
+
+def _render_batch_status_html(snapshot: dict) -> str:
+    return _render_batch_dashboard_html(snapshot)
 
 
 def build_demo(
@@ -422,8 +647,8 @@ def build_demo(
         snap = batch_svc.get_snapshot()
         return (
             _render_action_feedback(ok, msg),
-            _render_batch_status_html(snap),
-            _format_failed_records_rows(snap),
+            _render_batch_dashboard_html(snap),
+            _format_batch_records_rows(snap),
         )
 
     def on_start_batch_scheduler():
@@ -431,8 +656,8 @@ def build_demo(
         snap = batch_svc.get_snapshot()
         return (
             _render_action_feedback(ok, msg),
-            _render_batch_status_html(snap),
-            _format_failed_records_rows(snap),
+            _render_batch_dashboard_html(snap),
+            _format_batch_records_rows(snap),
         )
 
     def on_stop_batch_scheduler():
@@ -440,8 +665,8 @@ def build_demo(
         snap = batch_svc.get_snapshot()
         return (
             _render_action_feedback(ok, msg),
-            _render_batch_status_html(snap),
-            _format_failed_records_rows(snap),
+            _render_batch_dashboard_html(snap),
+            _format_batch_records_rows(snap),
         )
 
     def on_trigger_batch_scan():
@@ -449,16 +674,16 @@ def build_demo(
         snap = batch_svc.get_snapshot()
         return (
             _render_action_feedback(ok, msg),
-            _render_batch_status_html(snap),
-            _format_failed_records_rows(snap),
+            _render_batch_dashboard_html(snap),
+            _format_batch_records_rows(snap),
         )
 
     def on_refresh_batch_status(current_batch_voice=None):
         snap = batch_svc.get_snapshot()
         return (
-            _render_batch_status_html(snap),
+            _render_batch_dashboard_html(snap),
             snap["watch_rules_rows"],
-            _format_failed_records_rows(snap),
+            _format_batch_records_rows(snap),
             _batch_voice_dropdown_update(current_batch_voice),
         )
 
@@ -468,7 +693,7 @@ def build_demo(
         return (
             _render_action_feedback(ok, msg),
             snap["watch_rules_rows"],
-            _render_batch_status_html(snap),
+            _render_batch_dashboard_html(snap),
         )
 
     def on_remove_batch_rule(watch_dir):
@@ -477,7 +702,7 @@ def build_demo(
         return (
             _render_action_feedback(ok, msg),
             snap["watch_rules_rows"],
-            _render_batch_status_html(snap),
+            _render_batch_dashboard_html(snap),
         )
 
     def on_select_batch_rule(evt: gr.SelectData):
@@ -500,14 +725,6 @@ def build_demo(
     initial_batch_voice_names = init_batch_snapshot.get("voice_names", [])
     initial_batch_voice = initial_batch_voice_names[0] if initial_batch_voice_names else None
     initial_batch_output_dir = str(init_sched_cfg.get("output_dir", "") or cm.get_resolved_paths()["output_dir"])
-    initial_batch_props_html = (
-        "<div class='scope-box'>"
-        f"<b>📄 批量自动化配置文件（application.properties）</b><br>"
-        f"当前路径：<code>{html.escape(str(init_batch_snapshot.get('properties_path', '')))}</code><br>"
-        "• 严格串行单文件处理，共享全局推理锁防止显存并发冲突；<br>"
-        "• 仅扫描下方已配置目录的顶层 <code>.txt</code> 文件，成功后自动移入 <code>done/</code> 子目录，空文件或异常跳过并记录失败。"
-        "</div>"
-    )
 
     with gr.Blocks(title="IndexTTS 智能配音工作台", css=CUSTOM_CSS, theme=gr.themes.Soft()) as demo:
         gr.HTML(
@@ -673,47 +890,25 @@ def build_demo(
                 cfg_status_md = gr.Markdown("")
                 cfg_summary_html = gr.HTML(value=_format_paths_summary())
 
-            # ==================== Tab 4: 自动批量转语音 ====================
+            # ==================== Tab 4: 自动批量转语音（自动化控制面板） ====================
             with gr.Tab("🤖 自动批量转语音"):
-                gr.HTML(value=initial_batch_props_html)
+                # 1. 顶部 4 张 KPI 实时状态卡片
+                batch_kpi_html = gr.HTML(value=_render_batch_dashboard_html(init_batch_snapshot))
+
+                # 2. 顶部快捷控制工具栏 + 护栏提示条
                 with gr.Row():
-                    with gr.Column(scale=5):
-                        gr.Markdown("### ⏱️ 定时任务配置与控制")
-                        batch_enabled_cb = gr.Checkbox(
-                            label="启用定时自动扫描（保存并启动后按间隔自动扫描已配置目录）",
-                            value=bool(init_sched_cfg.get("enabled", False)),
-                        )
-                        batch_interval_num = gr.Number(
-                            label="扫描间隔（秒）",
-                            value=float(init_sched_cfg.get("interval_sec", 10.0)),
-                            precision=1,
-                        )
-                        batch_output_dir_tb = gr.Textbox(
-                            label="输出音频目录（批量合成 WAV 统一保存位置）",
-                            value=initial_batch_output_dir,
-                            placeholder="例如：D:\\tts_data\\batch_outputs",
-                        )
-                        with gr.Row():
-                            batch_save_cfg_btn = gr.Button("💾 保存定时配置", variant="primary")
-                            batch_start_btn = gr.Button("▶️ 启动定时任务", variant="secondary")
-                            batch_stop_btn = gr.Button("⏹️ 停止定时任务", variant="stop")
-                        with gr.Row():
-                            batch_scan_once_btn = gr.Button("⚡ 立即扫描一次", variant="secondary")
-                            batch_refresh_btn = gr.Button("🔄 刷新状态", variant="secondary")
+                    batch_start_btn = gr.Button("▶️ 启动事件监听", variant="primary")
+                    batch_stop_btn = gr.Button("⏹️ 停止监听", variant="stop")
+                    batch_scan_once_btn = gr.Button("⚡ 立即扫描一次", variant="secondary")
+                    batch_refresh_btn = gr.Button("🔄 刷新控制台", variant="secondary")
 
-                        batch_action_status_html = gr.HTML("")
-                        batch_status_html = gr.HTML(value=_render_batch_status_html(init_batch_snapshot))
+                batch_action_status_html = gr.HTML("")
+                gr.HTML(value=BATCH_GUARD_BAR_HTML)
 
-                        gr.Markdown("#### ⚠️ 失败文件记录（修改文件或修复错误前不重复死循环重试）")
-                        batch_failed_table = gr.Dataframe(
-                            headers=["失败文件路径", "音色", "错误类型", "错误信息", "失败时间"],
-                            value=_format_failed_records_rows(init_batch_snapshot),
-                            interactive=False,
-                            wrap=True,
-                        )
-
-                    with gr.Column(scale=5):
-                        gr.Markdown("### 📁 监听目录 ↔ 音色映射配置（仅配置的目录才会扫描转换）")
+                # 3. 下方两栏清晰分区
+                with gr.Row():
+                    with gr.Column(scale=4):
+                        gr.Markdown("### 📁 监听目录 ↔ 音色映射配置")
                         batch_watch_dir_input = gr.Textbox(
                             label="监听目录路径",
                             placeholder="例如：D:\\tts_tasks\\chapter_01（必须是已存在的目录）",
@@ -729,10 +924,36 @@ def build_demo(
                             batch_remove_rule_btn = gr.Button("🗑️ 移除目录映射", variant="stop")
 
                         batch_rule_status_html = gr.HTML("")
-                        gr.Markdown("#### 📋 已配置目录映射列表（点击行可快速填入上方编辑或移除）")
+                        gr.Markdown("#### 📋 已配置目录映射（点击行回填编辑或移除）")
                         batch_rules_table = gr.Dataframe(
                             headers=["监听目录路径", "绑定音色"],
                             value=init_batch_snapshot.get("watch_rules_rows", []),
+                            interactive=False,
+                            wrap=True,
+                        )
+
+                        with gr.Accordion("⚙️ 基础参数配置（启停开关 / 输出目录 / 兜底间隔）", open=False):
+                            batch_enabled_cb = gr.Checkbox(
+                                label="启用自动监听服务（勾选保存后可启动事件驱动监听）",
+                                value=bool(init_sched_cfg.get("enabled", False)),
+                            )
+                            batch_output_dir_tb = gr.Textbox(
+                                label="输出音频目录（批量合成 WAV 统一保存位置）",
+                                value=initial_batch_output_dir,
+                                placeholder="例如：D:\\tts_data\\batch_outputs",
+                            )
+                            batch_interval_num = gr.Number(
+                                label="兜底间隔（秒，轮询兼容模式使用）",
+                                value=float(init_sched_cfg.get("interval_sec", 10.0)),
+                                precision=1,
+                            )
+                            batch_save_cfg_btn = gr.Button("💾 保存配置", variant="primary")
+
+                    with gr.Column(scale=6):
+                        gr.Markdown("### 📋 任务执行与过滤明细控制表（最新倒序 · 覆盖已完成 / 已过滤 / 失败）")
+                        batch_records_table = gr.Dataframe(
+                            headers=["时间", "文件名", "状态", "大小/字数", "绑定音色", "详情 / 过滤或失败原因"],
+                            value=_format_batch_records_rows(init_batch_snapshot),
                             interactive=False,
                             wrap=True,
                         )
@@ -894,43 +1115,43 @@ def build_demo(
         batch_save_cfg_btn.click(
             on_save_batch_config,
             inputs=[batch_enabled_cb, batch_interval_num, batch_output_dir_tb],
-            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+            outputs=[batch_action_status_html, batch_kpi_html, batch_records_table],
         )
 
         batch_start_btn.click(
             on_start_batch_scheduler,
             inputs=[],
-            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+            outputs=[batch_action_status_html, batch_kpi_html, batch_records_table],
         )
 
         batch_stop_btn.click(
             on_stop_batch_scheduler,
             inputs=[],
-            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+            outputs=[batch_action_status_html, batch_kpi_html, batch_records_table],
         )
 
         batch_scan_once_btn.click(
             on_trigger_batch_scan,
             inputs=[],
-            outputs=[batch_action_status_html, batch_status_html, batch_failed_table],
+            outputs=[batch_action_status_html, batch_kpi_html, batch_records_table],
         )
 
         batch_refresh_btn.click(
             on_refresh_batch_status,
             inputs=[batch_voice_dropdown],
-            outputs=[batch_status_html, batch_rules_table, batch_failed_table, batch_voice_dropdown],
+            outputs=[batch_kpi_html, batch_rules_table, batch_records_table, batch_voice_dropdown],
         )
 
         batch_add_rule_btn.click(
             on_add_batch_rule,
             inputs=[batch_watch_dir_input, batch_voice_dropdown],
-            outputs=[batch_rule_status_html, batch_rules_table, batch_status_html],
+            outputs=[batch_rule_status_html, batch_rules_table, batch_kpi_html],
         )
 
         batch_remove_rule_btn.click(
             on_remove_batch_rule,
             inputs=[batch_watch_dir_input],
-            outputs=[batch_rule_status_html, batch_rules_table, batch_status_html],
+            outputs=[batch_rule_status_html, batch_rules_table, batch_kpi_html],
         )
 
         batch_rules_table.select(
